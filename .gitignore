@@ -1,0 +1,53 @@
+# ==========================================
+# LARAVEL (backend/)
+# ==========================================
+backend/vendor/
+backend/node_modules/
+backend/public/storage
+backend/public/hot
+backend/storage/*.key
+backend/.env
+backend/.env.backup
+backend/.env.production
+backend/.phpunit.result.cache
+backend/Homestead.yaml
+backend/Homestead.json
+backend/auth.json
+backend/coverage/
+backend/*.pem
+backend/.idea/
+backend/.vscode/
+
+# ==========================================
+# FLUTTER (web/ & mobile/)
+# ==========================================
+**/.dart_tool/
+**/.packages
+**/.pub-cache/
+**/.pub/
+**/build/
+**/flutter_*.png
+**/linked_*.ds
+**/linked_*.lib
+**/ios/Flutter/App.framework
+**/ios/Flutter/Flutter.framework
+**/ios/Flutter/Flutter.podspec
+**/ios/Flutter/Generated.xcconfig
+**/ios/Flutter/ephemeral
+**/ios/Flutter/app.flx
+**/ios/Flutter/app.zip
+**/ios/Flutter/flutter_assets/
+**/ios/Flutter/flutter_export_environment.sh
+**/ios/ServiceDefinitions.json
+**/ios/Runner/GeneratedPluginRegistrant.*
+**/ios/.symlinks/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/doc/api/
+
+# ==========================================
+# GENERAL / OS FILES
+# ==========================================
+.DS_Store
+Thumbs.db
+*.log
