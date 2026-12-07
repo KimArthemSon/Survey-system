@@ -4,7 +4,7 @@ A full-stack survey and assessment application built with Laravel (backend) and 
 
 ## 🛠️ Prerequisites
 
-- **PHP 8.2+** (XAMPP is recommended for a local MySQL database)
+- **PHP 8.5+** (XAMPP is recommended for a local MySQL database)
 - **Composer** (PHP package manager)
 - **Node.js & NPM** (for Laravel Vite assets)
 - **Flutter SDK** (stable channel)
@@ -82,6 +82,8 @@ The frontend is split into two Flutter projects: `web/` and `mobile/`. Open a ne
 cd web
 flutter pub get
 flutter run -d chrome
+or
+flutter run -d web-server --web-port 8080
 ```
 
 #### B. Flutter Mobile
