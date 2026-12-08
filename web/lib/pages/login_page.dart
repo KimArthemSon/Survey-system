@@ -1,6 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show SocketException;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+
+import '../core/config/api_config.dart';
 
 // Same palette as the landing page.
 const _primary = Color(0xFF4F46E5);
@@ -26,6 +33,12 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   final _password = TextEditingController();
   final _passwordFocus = FocusNode();
 
+  // Secure storage for tokens and remembered email
+  static const _storage = FlutterSecureStorage();
+  static const _tokenKey = 'auth_token';
+  static const _userKey = 'auth_user';
+  static const _rememberKey = 'remembered_email';
+
   late final AnimationController _entrance;
   late final AnimationController _float;
   late final AnimationController _shake;
@@ -50,6 +63,19 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(milliseconds: 450),
     );
+
+    // Load saved email if "Remember me" was checked previously
+    _loadRememberedEmail();
+  }
+
+  Future<void> _loadRememberedEmail() async {
+    final saved = await _storage.read(key: _rememberKey);
+    if (saved != null && saved.isNotEmpty && mounted) {
+      setState(() {
+        _email.text = saved;
+        _remember = true;
+      });
+    }
   }
 
   @override
@@ -63,9 +89,23 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
     super.dispose();
   }
 
+  /// Helper to show a quick toast message
+  void _toast(String text, {bool error = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(text),
+        backgroundColor: error ? _errorFg : _primary,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+  }
+
+  /// The real API Login function
   Future<void> _login() async {
     if (_loading) return;
     setState(() => _error = null);
+    
     if (!_formKey.currentState!.validate()) {
       _shake.forward(from: 0);
       return;
@@ -73,22 +113,172 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
 
     setState(() => _loading = true);
 
-    // Temporary test account. Replace with a Laravel API call later.
-    await Future.delayed(const Duration(milliseconds: 900));
-    final ok =
-        _email.text.trim() == 'test@example.com' &&
-        _password.text == 'password123';
+    try {
+      final response = await http
+          .post(
+            Uri.parse(ApiConfig.endpoint('login')),
+            headers: const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode({
+              'email': _email.text.trim(),
+              'password': _password.text,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
 
-    if (!mounted) return;
-    setState(() {
-      _loading = false;
-      _error = ok ? null : 'Wrong email or password. Check both and try again.';
-    });
+      if (!mounted) return;
 
-    if (ok) {
-      Navigator.pushReplacementNamed(context, '/dashboard');
-    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body) as Map<String, dynamic>;
+      } catch (_) {
+        body = {'message': 'Unexpected server response.'};
+      }
+
+      // Success
+      if (response.statusCode == 200 && body['success'] == true) {
+        final data = body['data'] as Map<String, dynamic>;
+        final token = data['token'] as String;
+        final user = data['user'] as Map<String, dynamic>;
+
+        // Save token and user data securely
+        await _storage.write(key: _tokenKey, value: token);
+        await _storage.write(key: _userKey, value: jsonEncode(user));
+
+        // Save email if remember me is checked
+        if (_remember) {
+          await _storage.write(key: _rememberKey, value: _email.text.trim());
+        } else {
+          await _storage.delete(key: _rememberKey);
+        }
+
+        Navigator.pushReplacementNamed(context, '/dashboard');
+        return;
+      }
+
+      // Handle specific Laravel uniform error messages
+      String errorMsg = body['message'] ?? 'Something went wrong.';
+      
+      if (response.statusCode == 422 && body['errors'] is Map) {
+        final fields = (body['errors'] as Map).values
+            .expand((e) => e is List ? e.cast<String>() : [e.toString()])
+            .join(' ');
+        if (fields.isNotEmpty) errorMsg = fields;
+      } else if (response.statusCode == 401) {
+        errorMsg = 'Wrong email or password. Check both and try again.';
+      } else if (response.statusCode == 403) {
+        errorMsg = 'Your account is not approved yet. Please contact an admin.';
+      } else if (response.statusCode == 429) {
+        errorMsg = 'Too many login attempts. Please wait before trying again.';
+      }
+
+      setState(() {
+        _loading = false;
+        _error = errorMsg;
+      });
       _shake.forward(from: 0);
+
+    } on SocketException {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Cannot reach the server. Check your internet or API URL.';
+      });
+      _shake.forward(from: 0);
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'The server took too long to respond. Try again.';
+      });
+      _shake.forward(from: 0);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Unexpected error: $e';
+      });
+      _shake.forward(from: 0);
+    }
+  }
+
+  /// Forgot Password Flow
+  Future<void> _forgotPassword() async {
+    final controller = TextEditingController(text: _email.text.trim());
+    final sent = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Forgot password'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Enter your email and we will send you a 6-digit reset code.',
+              style: TextStyle(color: _muted, height: 1.5),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Email',
+                prefixIcon: Icon(Icons.mail_outline_rounded),
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Send code'),
+          ),
+        ],
+      ),
+    );
+
+    if (sent != true || !mounted) return;
+
+    final email = controller.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      _toast('Enter a valid email first.', error: true);
+      return;
+    }
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse(ApiConfig.endpoint('forgot-password')),
+            headers: const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode({'email': email}),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      if (!mounted) return;
+
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body) as Map<String, dynamic>;
+      } catch (_) {}
+
+      _toast(
+        body['message'] ?? (response.statusCode >= 400 ? 'Failed to send code.' : 'Code sent successfully.'),
+        error: response.statusCode >= 400,
+      );
+    } on SocketException {
+      if (mounted) _toast('Cannot reach the server.', error: true);
+    } catch (e) {
+      if (mounted) _toast('Unexpected error.', error: true);
     }
   }
 
@@ -406,11 +596,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                     ),
                     const Spacer(),
                     TextButton(
-                      onPressed: _loading
-                          ? null
-                          : () {
-                              // TODO: open the password reset flow.
-                            },
+                      onPressed: _loading ? null : _forgotPassword,
                       style: TextButton.styleFrom(foregroundColor: _primary),
                       child: const Text('Forgot password?'),
                     ),
