@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'pages/dashboard_page.dart';
 import 'pages/landing_page.dart';
 import 'pages/login_page.dart';
 
@@ -13,13 +14,12 @@ class SurveyApp extends StatelessWidget {
     return MaterialApp(
       title: 'Survey System',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: const Color(0xFF1F5C73)),
-      // The first page to show
+      theme: ThemeData(colorSchemeSeed: const Color(0xFF4F46E5)),
       initialRoute: '/',
-      // The list of all pages and their addresses
       routes: {
         '/': (context) => const LandingPage(),
         '/login': (context) => const LoginPage(),
+        '/dashboard': (context) => const DashboardPage(),
       },
     );
   }
