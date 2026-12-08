@@ -60,7 +60,12 @@ class _LandingPageState extends State<LandingPage> {
           SingleChildScrollView(
             child: Column(
               children: [
-                _Section(child: _navbar(isWide)),
+                // Full width (not capped) so the logo and Log in sit near
+                // the screen edges. Change the 24 to adjust the edge gap.
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: _navbar(isWide),
+                ),
                 _Section(child: _hero(isWide)),
                 _Section(key: _featuresKey, child: _features(isWide)),
                 _Section(key: _stepsKey, child: _steps(isWide)),
@@ -110,9 +115,6 @@ class _LandingPageState extends State<LandingPage> {
   // ------------------------------------------------------------------ Hero
 
   Widget _hero(bool isWide) {
-    final copy = _heroCopy(isWide);
-    const preview = _SurveyPreview();
-
     // Fades in and slides up once when the page opens.
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
@@ -126,28 +128,18 @@ class _LandingPageState extends State<LandingPage> {
         ),
       ),
       child: Padding(
-        padding: EdgeInsets.only(top: isWide ? 56 : 32, bottom: 72),
-        child: isWide
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(flex: 6, child: copy),
-                  const SizedBox(width: 48),
-                  const Expanded(flex: 5, child: preview),
-                ],
-              )
-            : Column(children: [copy, const SizedBox(height: 48), preview]),
+        padding: EdgeInsets.symmetric(vertical: isWide ? 80 : 48),
+        child: _heroCopy(isWide),
       ),
     );
   }
 
   Widget _heroCopy(bool isWide) {
-    final align = isWide ? CrossAxisAlignment.start : CrossAxisAlignment.center;
-    final textAlign = isWide ? TextAlign.left : TextAlign.center;
+    const textAlign = TextAlign.center;
     final fontSize = isWide ? 56.0 : 40.0;
 
     return Column(
-      crossAxisAlignment: align,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Text(
           'Collect surveys.',
@@ -186,7 +178,7 @@ class _LandingPageState extends State<LandingPage> {
         Wrap(
           spacing: 12,
           runSpacing: 12,
-          alignment: isWide ? WrapAlignment.start : WrapAlignment.center,
+          alignment: WrapAlignment.center,
           children: [
             FilledButton.icon(
               onPressed: _goToLogin,
@@ -682,175 +674,6 @@ class _StepConnector extends StatelessWidget {
           borderRadius: BorderRadius.circular(2),
         ),
       ),
-    );
-  }
-}
-
-/// A small mock of the product: a survey card with a progress summary.
-class _SurveyPreview extends StatelessWidget {
-  const _SurveyPreview();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
-            boxShadow: [
-              BoxShadow(
-                color: _primary.withValues(alpha: 0.12),
-                blurRadius: 40,
-                offset: const Offset(0, 20),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: _primary.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.assignment_rounded,
-                      color: _primary,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Text(
-                      'Community health survey',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: _ink,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Text(
-                      'Live',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF0891B2),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              const Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    '72%',
-                    style: TextStyle(
-                      fontSize: 36,
-                      fontWeight: FontWeight.w900,
-                      height: 1,
-                      color: _ink,
-                    ),
-                  ),
-                  SizedBox(width: 8),
-                  Padding(
-                    padding: EdgeInsets.only(bottom: 4),
-                    child: Text(
-                      'of target reached',
-                      style: TextStyle(fontSize: 14, color: _muted),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Stack(
-                  children: [
-                    Container(height: 10, color: _bg),
-                    FractionallySizedBox(
-                      widthFactor: 0.72,
-                      child: Container(
-                        height: 10,
-                        decoration: const BoxDecoration(gradient: _gradient),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-              const _OfficerRow(name: 'Field officer A', progress: 0.9),
-              const SizedBox(height: 12),
-              const _OfficerRow(name: 'Field officer B', progress: 0.65),
-              const SizedBox(height: 12),
-              const _OfficerRow(name: 'Field officer C', progress: 0.45),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _OfficerRow extends StatelessWidget {
-  const _OfficerRow({required this.name, required this.progress});
-
-  final String name;
-  final double progress;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        CircleAvatar(
-          radius: 14,
-          backgroundColor: _primary.withValues(alpha: 0.1),
-          child: const Icon(Icons.person_rounded, size: 16, color: _primary),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          flex: 3,
-          child: Text(
-            name,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: _ink,
-            ),
-          ),
-        ),
-        Expanded(
-          flex: 2,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 6,
-              backgroundColor: _bg,
-              valueColor: const AlwaysStoppedAnimation(_primary),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
