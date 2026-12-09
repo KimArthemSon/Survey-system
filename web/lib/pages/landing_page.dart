@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
+
+import 'sticker_logo.dart';
 
 const _primary = Color(0xFF4F46E5);
 const _accent = Color(0xFF06B6D4);
 const _ink = Color(0xFF111827);
-const _muted = Color(0xFF6B7280);
+// Darkened from 0xFF6B7280 so gray text passes WCAG AA contrast on the
+// light background.
+const _muted = Color(0xFF4B5563);
 const _bg = Color(0xFFF7F8FC);
 
 const _gradient = LinearGradient(
@@ -15,6 +21,49 @@ const _gradient = LinearGradient(
 const _maxWidth = 1100.0;
 const _wideBreakpoint = 900.0;
 
+// TODO: replace with your real support details.
+const _supportEmail = 'support@example.com';
+const _supportPhone = '+63 900 000 0000';
+const _supportHours = 'Mon-Fri, 8:00 AM - 5:00 PM';
+
+// ------------------------------------------------------------- Typography
+//
+// Two families with clear jobs:
+//  * Plus Jakarta Sans: headlines and titles (friendly, geometric, distinct)
+//  * Inter: body copy, nav links and buttons (clean and very readable)
+
+TextStyle _display({
+  required double size,
+  FontWeight weight = FontWeight.w800,
+  Color color = _ink,
+  double height = 1.2,
+  double letterSpacing = 0,
+}) {
+  return GoogleFonts.plusJakartaSans(
+    fontSize: size,
+    fontWeight: weight,
+    color: color,
+    height: height,
+    letterSpacing: letterSpacing,
+  );
+}
+
+TextStyle _body({
+  double size = 16,
+  FontWeight weight = FontWeight.w400,
+  Color? color,
+  double? height,
+  double letterSpacing = 0,
+}) {
+  return GoogleFonts.inter(
+    fontSize: size,
+    fontWeight: weight,
+    color: color,
+    height: height,
+    letterSpacing: letterSpacing,
+  );
+}
+
 class LandingPage extends StatefulWidget {
   const LandingPage({super.key});
 
@@ -25,6 +74,7 @@ class LandingPage extends StatefulWidget {
 class _LandingPageState extends State<LandingPage> {
   final _featuresKey = GlobalKey();
   final _stepsKey = GlobalKey();
+  final _contactKey = GlobalKey();
 
   void _goToLogin() => Navigator.pushNamed(context, '/login');
 
@@ -69,6 +119,7 @@ class _LandingPageState extends State<LandingPage> {
                 _Section(child: _hero(isWide)),
                 _Section(key: _featuresKey, child: _features(isWide)),
                 _Section(key: _stepsKey, child: _steps(isWide)),
+                _Section(key: _contactKey, child: _contact(isWide)),
                 _Section(child: _ctaBand(isWide)),
                 _Section(child: _footer(isWide)),
               ],
@@ -86,12 +137,14 @@ class _LandingPageState extends State<LandingPage> {
       padding: const EdgeInsets.symmetric(vertical: 20),
       child: Row(
         children: [
-          const _Logo(),
+          const StickerLogo(),
           const Spacer(),
           if (isWide) ...[
             _NavLink('Features', () => _scrollTo(_featuresKey)),
             const SizedBox(width: 8),
             _NavLink('How it works', () => _scrollTo(_stepsKey)),
+            const SizedBox(width: 8),
+            _NavLink('Contact', () => _scrollTo(_contactKey)),
             const SizedBox(width: 24),
           ],
           OutlinedButton(
@@ -100,6 +153,7 @@ class _LandingPageState extends State<LandingPage> {
               foregroundColor: _primary,
               backgroundColor: Colors.white,
               side: const BorderSide(color: _primary),
+              textStyle: _body(size: 15, weight: FontWeight.w600),
               padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -138,30 +192,24 @@ class _LandingPageState extends State<LandingPage> {
     const textAlign = TextAlign.center;
     final fontSize = isWide ? 56.0 : 40.0;
 
+    // Slightly looser line height, tighter tracking: better for big type.
+    final headline = _display(
+      size: fontSize,
+      weight: FontWeight.w800,
+      height: 1.18,
+      letterSpacing: isWide ? -1.5 : -1.0,
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(
-          'Collect surveys.',
-          textAlign: textAlign,
-          style: TextStyle(
-            fontSize: fontSize,
-            fontWeight: FontWeight.w900,
-            height: 1.1,
-            color: _ink,
-          ),
-        ),
+        Text('Collect surveys.', textAlign: textAlign, style: headline),
         ShaderMask(
           shaderCallback: (rect) => _gradient.createShader(rect),
           child: Text(
             'Understand people.',
             textAlign: textAlign,
-            style: TextStyle(
-              fontSize: fontSize,
-              fontWeight: FontWeight.w900,
-              height: 1.1,
-              color: Colors.white,
-            ),
+            style: headline.copyWith(color: Colors.white),
           ),
         ),
         const SizedBox(height: 20),
@@ -171,7 +219,7 @@ class _LandingPageState extends State<LandingPage> {
             'Take surveys and assessments online. Manage field officers '
             'and track responses in one place.',
             textAlign: textAlign,
-            style: const TextStyle(fontSize: 17, height: 1.6, color: _muted),
+            style: _body(size: 17, height: 1.65, color: _muted),
           ),
         ),
         const SizedBox(height: 32),
@@ -190,10 +238,7 @@ class _LandingPageState extends State<LandingPage> {
                   horizontal: 28,
                   vertical: 20,
                 ),
-                textStyle: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
+                textStyle: _body(size: 16, weight: FontWeight.w600),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -207,10 +252,7 @@ class _LandingPageState extends State<LandingPage> {
                   horizontal: 24,
                   vertical: 20,
                 ),
-                textStyle: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
+                textStyle: _body(size: 16, weight: FontWeight.w500),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -339,6 +381,64 @@ class _LandingPageState extends State<LandingPage> {
     );
   }
 
+  // --------------------------------------------------------------- Contact
+
+  Widget _contact(bool isWide) {
+    const cards = [
+      _ContactCard(
+        icon: Icons.mail_outline_rounded,
+        label: 'Email',
+        value: _supportEmail,
+        copyLabel: 'Email',
+      ),
+      _ContactCard(
+        icon: Icons.call_outlined,
+        label: 'Phone',
+        value: _supportPhone,
+        copyLabel: 'Phone number',
+      ),
+      _ContactCard(
+        icon: Icons.schedule_rounded,
+        label: 'Support hours',
+        value: _supportHours,
+      ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 24, bottom: 56),
+      child: Column(
+        children: [
+          const _SectionHeading(
+            title: 'Contact us',
+            subtitle:
+                'Need help signing in or have a question? We are here to help.',
+          ),
+          const SizedBox(height: 40),
+          isWide
+              ? IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < cards.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 24),
+                        Expanded(child: cards[i]),
+                      ],
+                    ],
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (var i = 0; i < cards.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 16),
+                      cards[i],
+                    ],
+                  ],
+                ),
+        ],
+      ),
+    );
+  }
+
   // --------------------------------------------------------------- CTA band
 
   Widget _ctaBand(bool isWide) {
@@ -350,20 +450,13 @@ class _LandingPageState extends State<LandingPage> {
         Text(
           'Ready to start collecting?',
           textAlign: isWide ? TextAlign.left : TextAlign.center,
-          style: const TextStyle(
-            fontSize: 28,
-            fontWeight: FontWeight.w800,
-            color: Colors.white,
-          ),
+          style: _display(size: 28, color: Colors.white, letterSpacing: -0.5),
         ),
         const SizedBox(height: 8),
         Text(
           'Log in to create your first survey.',
           textAlign: isWide ? TextAlign.left : TextAlign.center,
-          style: TextStyle(
-            fontSize: 16,
-            color: Colors.white.withValues(alpha: 0.85),
-          ),
+          style: _body(size: 16, color: Colors.white.withValues(alpha: 0.9)),
         ),
       ],
     );
@@ -374,7 +467,7 @@ class _LandingPageState extends State<LandingPage> {
         backgroundColor: Colors.white,
         foregroundColor: _primary,
         padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        textStyle: _body(size: 16, weight: FontWeight.w600),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       child: const Text('Get started'),
@@ -406,7 +499,7 @@ class _LandingPageState extends State<LandingPage> {
   Widget _footer(bool isWide) {
     final copyright = Text(
       '© ${DateTime.now().year} Survey System',
-      style: const TextStyle(color: _muted, fontSize: 13),
+      style: _body(size: 13, color: _muted),
     );
 
     return Padding(
@@ -414,14 +507,14 @@ class _LandingPageState extends State<LandingPage> {
       child: isWide
           ? Row(
               children: [
-                const _Logo(size: 22, fontSize: 15),
+                const StickerLogo(size: 32, fontSize: 15),
                 const Spacer(),
                 copyright,
               ],
             )
           : Column(
               children: [
-                const _Logo(size: 22, fontSize: 15),
+                const StickerLogo(size: 32, fontSize: 15),
                 const SizedBox(height: 12),
                 copyright,
               ],
@@ -475,32 +568,6 @@ class _Glow extends StatelessWidget {
   }
 }
 
-class _Logo extends StatelessWidget {
-  const _Logo({this.size = 28, this.fontSize = 18});
-
-  final double size;
-  final double fontSize;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(Icons.assignment_turned_in_rounded, color: _primary, size: size),
-        const SizedBox(width: 10),
-        Text(
-          'Survey System',
-          style: TextStyle(
-            fontSize: fontSize,
-            fontWeight: FontWeight.w800,
-            color: _ink,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 class _NavLink extends StatelessWidget {
   const _NavLink(this.label, this.onTap);
 
@@ -514,7 +581,7 @@ class _NavLink extends StatelessWidget {
       style: TextButton.styleFrom(
         foregroundColor: _muted,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        textStyle: _body(size: 15, weight: FontWeight.w500),
       ),
       child: Text(label),
     );
@@ -534,18 +601,13 @@ class _SectionHeading extends StatelessWidget {
         Text(
           title,
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 30,
-            fontWeight: FontWeight.w800,
-            height: 1.2,
-            color: _ink,
-          ),
+          style: _display(size: 30, height: 1.25, letterSpacing: -0.6),
         ),
         const SizedBox(height: 10),
         Text(
           subtitle,
           textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 16, color: _muted),
+          style: _body(size: 16, height: 1.5, color: _muted),
         ),
       ],
     );
@@ -586,19 +648,111 @@ class _FeatureCard extends StatelessWidget {
           const SizedBox(height: 18),
           Text(
             title,
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: _ink,
+            style: _display(
+              size: 18,
+              weight: FontWeight.w700,
+              letterSpacing: -0.2,
             ),
           ),
           const SizedBox(height: 8),
           Text(
             description,
-            style: const TextStyle(fontSize: 15, height: 1.5, color: _muted),
+            style: _body(size: 15, height: 1.55, color: _muted),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// A contact detail card. If [copyLabel] is given, clicking the card copies
+/// the value to the clipboard.
+class _ContactCard extends StatelessWidget {
+  const _ContactCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.copyLabel,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final String? copyLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Padding(
+      padding: const EdgeInsets.all(28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: _primary.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: _primary, size: 26),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            label,
+            style: _body(
+              size: 13,
+              weight: FontWeight.w600,
+              color: _muted,
+              letterSpacing: 0.3,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: _display(
+              size: 18,
+              weight: FontWeight.w700,
+              letterSpacing: -0.2,
+            ),
+          ),
+          if (copyLabel != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.copy_rounded, size: 14, color: _primary),
+                const SizedBox(width: 6),
+                Text(
+                  'Click to copy',
+                  style: _body(
+                    size: 13,
+                    weight: FontWeight.w500,
+                    color: _primary,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+
+    return Material(
+      color: Colors.white,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: Colors.black.withValues(alpha: 0.06)),
+      ),
+      child: copyLabel == null
+          ? content
+          : InkWell(
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: value));
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text('$copyLabel copied')));
+              },
+              child: content,
+            ),
     );
   }
 }
@@ -628,20 +782,16 @@ class _Step extends StatelessWidget {
           ),
           child: Text(
             '$number',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-            ),
+            style: _display(size: 20, color: Colors.white, height: 1),
           ),
         ),
         const SizedBox(height: 16),
         Text(
           title,
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: _ink,
+          style: _display(
+            size: 18,
+            weight: FontWeight.w700,
+            letterSpacing: -0.2,
           ),
         ),
         const SizedBox(height: 6),
@@ -650,7 +800,7 @@ class _Step extends StatelessWidget {
           child: Text(
             description,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 15, height: 1.5, color: _muted),
+            style: _body(size: 15, height: 1.55, color: _muted),
           ),
         ),
       ],
