@@ -1,17 +1,27 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart'; // <-- 1. Added this import
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:google_fonts/google_fonts.dart';
 
-import 'pages/dashboard_page.dart';
-import 'pages/landing_page.dart';
-import 'pages/login_page.dart';
+import 'pages/admin/admin_dashboard_page.dart';
+import 'pages/client/dashboard_page.dart';
+import 'pages/client/landing_page.dart';
+import 'pages/client/login_page.dart';
+import 'pages/client/respondent_page.dart';
 
-// 2. Changed from 'void main()' to an async function
 Future<void> main() async {
-  // 3. Ensure Flutter bindings are initialized for async operations
   WidgetsFlutterBinding.ensureInitialized();
 
-  // 4. Load the .env file
   await dotenv.load(fileName: ".env");
+
+  // Download the fonts before the first screen is drawn, so the text
+  // doesn't switch from Roboto to Inter / Plus Jakarta Sans after loading.
+  await GoogleFonts.pendingFonts([
+    GoogleFonts.inter(fontWeight: FontWeight.w400),
+    GoogleFonts.inter(fontWeight: FontWeight.w500),
+    GoogleFonts.inter(fontWeight: FontWeight.w600),
+    GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+    GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w800),
+  ]);
 
   runApp(const SurveyApp());
 }
@@ -27,10 +37,38 @@ class SurveyApp extends StatelessWidget {
       theme: ThemeData(colorSchemeSeed: const Color(0xFF4F46E5)),
       initialRoute: '/',
       routes: {
+        // Client: landing > login (with registration) > dashboard
         '/': (context) => const LandingPage(),
         '/login': (context) => const LoginPage(),
         '/dashboard': (context) => const DashboardPage(),
+
+        '/admin': (context) => const AdminDashboardPage(),
+        // Placeholders until these pages are built.
+        '/admin/clients': (context) => const _Placeholder('Clients'),
+        '/admin/reports': (context) => const _Placeholder('Operation reports'),
+      },
+      // Public survey link: /#/s/<code> opens the respondent page (no login).
+      onGenerateRoute: (settings) {
+        final name = settings.name ?? '';
+        if (name.startsWith('/s/')) {
+          return MaterialPageRoute<void>(
+            settings: settings,
+            builder: (_) => RespondentPage(code: name.substring(3)),
+          );
+        }
+        return null;
       },
     );
   }
+}
+
+class _Placeholder extends StatelessWidget {
+  const _Placeholder(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: const Center(child: Text('Coming soon')),
+      );
 }
