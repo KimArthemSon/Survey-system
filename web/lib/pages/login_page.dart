@@ -5,113 +5,20 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 
-import '../../core/config/api_config.dart';
-import '../sticker_logo.dart';
+import '../core/config/api_config.dart';
 
 // Same palette as the landing page.
 const _primary = Color(0xFF4F46E5);
+const _primaryDeep = Color(0xFF3730A3);
 const _accent = Color(0xFF06B6D4);
 const _ink = Color(0xFF111827);
-// Darkened from 0xFF6B7280 for better contrast (matches the landing page).
-const _muted = Color(0xFF4B5563);
+const _muted = Color(0xFF6B7280);
 const _bg = Color(0xFFF7F8FC);
 const _border = Color(0xFFE2E5EF);
 const _errorBg = Color(0xFFFEF2F2);
 const _errorFg = Color(0xFFB91C1C);
-
-// ------------------------------------------------------------- Typography
-//
-// Same two families as the landing page:
-//  * Plus Jakarta Sans: headlines and titles
-//  * Inter: body copy, inputs, links and buttons
-
-TextStyle _display({
-  required double size,
-  FontWeight weight = FontWeight.w800,
-  Color color = _ink,
-  double height = 1.2,
-  double letterSpacing = 0,
-}) {
-  return GoogleFonts.plusJakartaSans(
-    fontSize: size,
-    fontWeight: weight,
-    color: color,
-    height: height,
-    letterSpacing: letterSpacing,
-  );
-}
-
-TextStyle _body({
-  double size = 14,
-  FontWeight weight = FontWeight.w400,
-  Color? color,
-  double? height,
-  double letterSpacing = 0,
-}) {
-  return GoogleFonts.inter(
-    fontSize: size,
-    fontWeight: weight,
-    color: color,
-    height: height,
-    letterSpacing: letterSpacing,
-  );
-}
-
-/// Makes Inter the default font for everything under this theme
-/// (inputs, snackbars, dialogs, buttons).
-ThemeData _withFonts(ThemeData base) {
-  // Built by hand (instead of GoogleFonts.interTextTheme) because that helper
-  // returns a TextTheme type that clashes with Flutter's in some setups.
-  TextStyle? inter(TextStyle? s) =>
-      s == null ? null : GoogleFonts.inter(textStyle: s);
-
-  final t = base.textTheme;
-  return base.copyWith(
-    textTheme: TextTheme(
-      displayLarge: inter(t.displayLarge),
-      displayMedium: inter(t.displayMedium),
-      displaySmall: inter(t.displaySmall),
-      headlineLarge: inter(t.headlineLarge),
-      headlineMedium: inter(t.headlineMedium),
-      headlineSmall: inter(t.headlineSmall),
-      titleLarge: inter(t.titleLarge),
-      titleMedium: inter(t.titleMedium),
-      titleSmall: inter(t.titleSmall),
-      bodyLarge: inter(t.bodyLarge),
-      bodyMedium: inter(t.bodyMedium),
-      bodySmall: inter(t.bodySmall),
-      labelLarge: inter(t.labelLarge),
-      labelMedium: inter(t.labelMedium),
-      labelSmall: inter(t.labelSmall),
-    ),
-  );
-}
-
-/// Rates a password as Weak / Medium / Strong (null when empty).
-///
-/// Points: 8+ characters, upper AND lower case, a number, a symbol.
-/// Under 8 characters is always Weak.
-({String label, Color color})? _passwordStrength(String p) {
-  if (p.isEmpty) return null;
-
-  final points = [
-    p.length >= 8,
-    RegExp(r'[a-z]').hasMatch(p) && RegExp(r'[A-Z]').hasMatch(p),
-    RegExp(r'\d').hasMatch(p),
-    RegExp(r'[^A-Za-z0-9]').hasMatch(p),
-  ].where((ok) => ok).length;
-
-  if (p.length < 8 || points <= 2) {
-    return (label: 'Weak', color: const Color(0xFFDC2626));
-  }
-  if (points == 3) {
-    return (label: 'Medium', color: const Color(0xFFEA580C));
-  }
-  return (label: 'Strong', color: const Color(0xFF16A34A));
-}
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -121,17 +28,10 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
-  // One form key per mode, so switching clears old validation messages.
-  final _loginKey = GlobalKey<FormState>();
-  final _registerKey = GlobalKey<FormState>();
-  GlobalKey<FormState> get _formKey => _registerMode ? _registerKey : _loginKey;
-
+  final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _passwordFocus = FocusNode();
-  final _name = TextEditingController();
-  final _confirm = TextEditingController();
-  final _confirmFocus = FocusNode();
 
   // Secure storage for tokens and remembered email
   static const _storage = FlutterSecureStorage();
@@ -143,16 +43,10 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   late final AnimationController _float;
   late final AnimationController _shake;
 
-  bool _registerMode = false; // false = log in, true = create account
   bool _hidePassword = true;
-  bool _hideConfirm = true;
   bool _remember = true;
   bool _loading = false;
   String? _error;
-
-  // The strength label only shows while typing (see _onPasswordChanged).
-  bool _showStrength = false;
-  Timer? _strengthTimer;
 
   @override
   void initState() {
@@ -170,14 +64,6 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
       duration: const Duration(milliseconds: 450),
     );
 
-    // Hide the strength label as soon as the password field loses focus.
-    _passwordFocus.addListener(() {
-      if (!_passwordFocus.hasFocus && _showStrength && mounted) {
-        _strengthTimer?.cancel();
-        setState(() => _showStrength = false);
-      }
-    });
-
     // Load saved email if "Remember me" was checked previously
     _loadRememberedEmail();
   }
@@ -194,35 +80,20 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
 
   @override
   void dispose() {
-    _strengthTimer?.cancel();
     _email.dispose();
     _password.dispose();
     _passwordFocus.dispose();
-    _name.dispose();
-    _confirm.dispose();
-    _confirmFocus.dispose();
     _entrance.dispose();
     _float.dispose();
     _shake.dispose();
     super.dispose();
   }
 
-  /// Shows the strength label while typing, then hides it again shortly
-  /// after the person stops typing.
-  void _onPasswordChanged(String value) {
-    _strengthTimer?.cancel();
-    setState(() => _showStrength = value.isNotEmpty);
-    if (value.isEmpty) return;
-    _strengthTimer = Timer(const Duration(milliseconds: 1500), () {
-      if (mounted) setState(() => _showStrength = false);
-    });
-  }
-
   /// Helper to show a quick toast message
   void _toast(String text, {bool error = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(text, style: _body(size: 14, color: Colors.white)),
+        content: Text(text),
         backgroundColor: error ? _errorFg : _primary,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -234,7 +105,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   Future<void> _login() async {
     if (_loading) return;
     setState(() => _error = null);
-
+    
     if (!_formKey.currentState!.validate()) {
       _shake.forward(from: 0);
       return;
@@ -289,7 +160,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
 
       // Handle specific Laravel uniform error messages
       String errorMsg = body['message'] ?? 'Something went wrong.';
-
+      
       if (response.statusCode == 422 && body['errors'] is Map) {
         final fields = (body['errors'] as Map).values
             .expand((e) => e is List ? e.cast<String>() : [e.toString()])
@@ -308,120 +179,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
         _error = errorMsg;
       });
       _shake.forward(from: 0);
-    } on SocketException {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = 'Cannot reach the server. Check your internet or API URL.';
-      });
-      _shake.forward(from: 0);
-    } on TimeoutException {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = 'The server took too long to respond. Try again.';
-      });
-      _shake.forward(from: 0);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = 'Unexpected error: $e';
-      });
-      _shake.forward(from: 0);
-    }
-  }
 
-  /// Switch between the log in form and the create account form.
-  void _switchMode() {
-    if (_loading) return;
-    setState(() {
-      _registerMode = !_registerMode;
-      _error = null;
-      _password.clear();
-      _confirm.clear();
-      _hidePassword = true;
-      _hideConfirm = true;
-      _showStrength = false;
-    });
-  }
-
-  /// Register API: POST /api/register
-  /// Sends: name, email, password, password_confirmation.
-  /// If your API needs more fields (for example phone or role), add them
-  /// to the body map below.
-  Future<void> _register() async {
-    if (_loading) return;
-    setState(() => _error = null);
-
-    if (!_formKey.currentState!.validate()) {
-      _shake.forward(from: 0);
-      return;
-    }
-
-    setState(() => _loading = true);
-
-    try {
-      final response = await http
-          .post(
-            Uri.parse(ApiConfig.endpoint('register')),
-            headers: const {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body: jsonEncode({
-              'name': _name.text.trim(),
-              'email': _email.text.trim(),
-              'password': _password.text,
-              'password_confirmation': _confirm.text,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-
-      if (!mounted) return;
-
-      Map<String, dynamic> body = {};
-      try {
-        body = jsonDecode(response.body) as Map<String, dynamic>;
-      } catch (_) {
-        body = {'message': 'Unexpected server response.'};
-      }
-
-      // Success: go back to the log in form (the email stays filled in).
-      final ok = response.statusCode == 200 || response.statusCode == 201;
-      if (ok && body['success'] != false) {
-        setState(() {
-          _loading = false;
-          _registerMode = false;
-          _error = null;
-          _name.clear();
-          _password.clear();
-          _confirm.clear();
-        });
-        _toast(
-          body['message']?.toString() ??
-              'Account created. Please wait for an admin to approve it, '
-                  'then log in.',
-        );
-        return;
-      }
-
-      String errorMsg = body['message']?.toString() ?? 'Something went wrong.';
-
-      if (response.statusCode == 422 && body['errors'] is Map) {
-        final fields = (body['errors'] as Map).values
-            .expand((e) => e is List ? e.cast<String>() : [e.toString()])
-            .join(' ');
-        if (fields.isNotEmpty) errorMsg = fields;
-      } else if (response.statusCode == 429) {
-        errorMsg = 'Too many attempts. Please wait before trying again.';
-      }
-
-      setState(() {
-        _loading = false;
-        _error = errorMsg;
-      });
-      _shake.forward(from: 0);
     } on SocketException {
       if (!mounted) return;
       setState(() {
@@ -451,48 +209,38 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
     final controller = TextEditingController(text: _email.text.trim());
     final sent = await showDialog<bool>(
       context: context,
-      // This dialog is opened from above the page's Theme, so apply the
-      // fonts here too.
-      builder: (context) => Theme(
-        data: _withFonts(Theme.of(context)),
-        child: AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: Text(
-            'Forgot password',
-            style: _display(size: 20, letterSpacing: -0.3),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Enter your email and we will send you a 6-digit reset code.',
-                style: _body(size: 14, color: _muted, height: 1.55),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: controller,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'Email',
-                  prefixIcon: Icon(Icons.mail_outline_rounded),
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Forgot password'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Enter your email and we will send you a 6-digit reset code.',
+              style: TextStyle(color: _muted, height: 1.5),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Send code'),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Email',
+                prefixIcon: Icon(Icons.mail_outline_rounded),
+                border: OutlineInputBorder(),
+              ),
             ),
           ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Send code'),
+          ),
+        ],
       ),
     );
 
@@ -524,10 +272,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
       } catch (_) {}
 
       _toast(
-        body['message'] ??
-            (response.statusCode >= 400
-                ? 'Failed to send code.'
-                : 'Code sent successfully.'),
+        body['message'] ?? (response.statusCode >= 400 ? 'Failed to send code.' : 'Code sent successfully.'),
         error: response.statusCode >= 400,
       );
     } on SocketException {
@@ -539,98 +284,104 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
 
   void _goHome() => Navigator.pushReplacementNamed(context, '/');
 
-  // ---------------------------------------------------------------------
-  // UI: centered login card on a soft background (all screen sizes).
-  // ---------------------------------------------------------------------
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 600;
+    return Scaffold(
+      backgroundColor: _bg,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 900;
 
-    return Theme(
-      data: _withFonts(Theme.of(context)),
-      child: Scaffold(
-        backgroundColor: _bg,
-        body: Stack(
-          children: [
-            _SoftBackground(float: _float),
-            // Logo pinned to the upper-left corner (tap to go home).
-            Positioned.fill(
-              child: SafeArea(
-                child: Align(
-                  alignment: Alignment.topLeft,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(wide ? 40 : 20, 20, 20, 0),
-                    child: _Reveal(
-                      controller: _entrance,
-                      begin: 0,
-                      end: 0.4,
-                      offset: -16,
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        child: GestureDetector(
-                          onTap: _goHome,
-                          child: const StickerLogo(size: 52),
-                        ),
+          if (wide) {
+            return Row(
+              children: [
+                Expanded(
+                  flex: 5,
+                  child: _BrandPanel(
+                    entrance: _entrance,
+                    float: _float,
+                    onLogoTap: _goHome,
+                  ),
+                ),
+                Expanded(
+                  flex: 4,
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(48),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 400),
+                        child: _shaking(_buildForm(context, showLogo: false)),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
+
+          // Narrow / mobile layout: soft background and a floating card.
+          return Stack(
+            children: [
+              _SoftBackground(float: _float),
+              SafeArea(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 24,
+                    ),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: _goHome,
+                              icon: const Icon(
+                                Icons.arrow_back_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Back to home'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: _muted,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          _Reveal(
+                            controller: _entrance,
+                            begin: 0,
+                            end: 0.7,
+                            offset: 40,
+                            child: Container(
+                              padding: const EdgeInsets.all(28),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(24),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: _primary.withValues(alpha: 0.14),
+                                    blurRadius: 50,
+                                    offset: const Offset(0, 24),
+                                  ),
+                                ],
+                              ),
+                              child: _shaking(
+                                _buildForm(context, showLogo: true),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-            SafeArea(
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 16,
-                  ),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 400),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _Reveal(
-                          controller: _entrance,
-                          begin: 0,
-                          end: 0.7,
-                          offset: 40,
-                          child: Container(
-                            padding: EdgeInsets.all(
-                              _registerMode ? 22 : (wide ? 28 : 24),
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(24),
-                              border: Border.all(
-                                color: Colors.black.withValues(alpha: 0.05),
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: _primary.withValues(alpha: 0.14),
-                                  blurRadius: 60,
-                                  offset: const Offset(0, 24),
-                                ),
-                              ],
-                            ),
-                            child: AnimatedSize(
-                              duration: const Duration(milliseconds: 250),
-                              curve: Curves.easeOut,
-                              alignment: Alignment.topCenter,
-                              child: _shaking(
-                                _buildForm(context, showLogo: false),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -649,6 +400,8 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   }
 
   Widget _buildForm(BuildContext context, {required bool showLogo}) {
+    final textTheme = Theme.of(context).textTheme;
+
     OutlineInputBorder border(Color color, [double width = 1]) =>
         OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -662,12 +415,10 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
           filled: true,
           fillColor: const Color(0xFFFAFBFE),
           contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 14,
+            horizontal: 16,
+            vertical: 18,
           ),
-          labelStyle: _body(size: 14, color: _muted),
-          floatingLabelStyle: _body(size: 14, color: _primary),
-          errorStyle: _body(size: 12.5, color: _errorFg),
+          floatingLabelStyle: const TextStyle(color: _primary),
           prefixIconColor: WidgetStateColor.resolveWith(
             (states) =>
                 states.contains(WidgetState.focused) ? _primary : _muted,
@@ -695,16 +446,19 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                     child: _Logo(dark: true),
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 28),
               ],
               _Reveal(
                 controller: _entrance,
                 begin: 0.1,
                 end: 0.5,
                 child: Text(
-                  _registerMode ? 'Create account' : 'Welcome back',
-                  textAlign: TextAlign.center,
-                  style: _display(size: 26, height: 1.2, letterSpacing: -0.7),
+                  'Welcome back',
+                  style: textTheme.headlineMedium?.copyWith(
+                    color: _ink,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.5,
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -713,15 +467,14 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                 begin: 0.15,
                 end: 0.55,
                 child: Text(
-                  _registerMode
-                      ? 'Sign up to get started. An admin must approve your '
-                            'account before you can log in.'
-                      : 'Log in to manage surveys and view responses.',
-                  textAlign: TextAlign.center,
-                  style: _body(size: 14, color: _muted, height: 1.55),
+                  'Log in to manage your surveys and view responses.',
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: _muted,
+                    height: 1.5,
+                  ),
                 ),
               ),
-              SizedBox(height: _registerMode ? 14 : 20),
+              const SizedBox(height: 28),
               AnimatedSize(
                 duration: const Duration(milliseconds: 250),
                 curve: Curves.easeOut,
@@ -753,10 +506,8 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                                 Expanded(
                                   child: Text(
                                     _error!,
-                                    style: _body(
-                                      size: 14,
+                                    style: textTheme.bodyMedium?.copyWith(
                                       color: _errorFg,
-                                      height: 1.45,
                                     ),
                                   ),
                                 ),
@@ -766,24 +517,6 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                         ),
                       ),
               ),
-              if (_registerMode) ...[
-                TextFormField(
-                  controller: _name,
-                  enabled: !_loading,
-                  textCapitalization: TextCapitalization.words,
-                  textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.name],
-                  style: _body(size: 14, color: _ink),
-                  decoration: const InputDecoration(
-                    labelText: 'Full name',
-                    prefixIcon: Icon(Icons.person_outline_rounded),
-                  ),
-                  validator: (v) => (v?.trim().isEmpty ?? true)
-                      ? 'Enter your full name'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-              ],
               _Reveal(
                 controller: _entrance,
                 begin: 0.25,
@@ -794,7 +527,6 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
                   autofillHints: const [AutofillHints.email],
-                  style: _body(size: 14, color: _ink),
                   onFieldSubmitted: (_) => _passwordFocus.requestFocus(),
                   decoration: const InputDecoration(
                     labelText: 'Email',
@@ -808,7 +540,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                   },
                 ),
               ),
-              SizedBox(height: _registerMode ? 12 : 16),
+              const SizedBox(height: 16),
               _Reveal(
                 controller: _entrance,
                 begin: 0.32,
@@ -818,179 +550,76 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                   focusNode: _passwordFocus,
                   enabled: !_loading,
                   obscureText: _hidePassword,
-                  textInputAction: _registerMode
-                      ? TextInputAction.next
-                      : TextInputAction.done,
-                  autofillHints: [
-                    _registerMode
-                        ? AutofillHints.newPassword
-                        : AutofillHints.password,
-                  ],
-                  style: _body(size: 14, color: _ink),
-                  onChanged: _registerMode ? _onPasswordChanged : null,
-                  onFieldSubmitted: (_) =>
-                      _registerMode ? _confirmFocus.requestFocus() : _login(),
+                  textInputAction: TextInputAction.done,
+                  autofillHints: const [AutofillHints.password],
+                  onFieldSubmitted: (_) => _login(),
                   decoration: InputDecoration(
                     labelText: 'Password',
                     prefixIcon: const Icon(Icons.lock_outline_rounded),
-                    suffixIcon: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_registerMode)
-                          Builder(
-                            builder: (context) {
-                              final strength = _showStrength
-                                  ? _passwordStrength(_password.text)
-                                  : null;
-                              return AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 200),
-                                child: strength == null
-                                    ? const SizedBox.shrink(
-                                        key: ValueKey('none'),
-                                      )
-                                    : Text(
-                                        strength.label,
-                                        key: ValueKey(strength.label),
-                                        style: _body(
-                                          size: 12.5,
-                                          weight: FontWeight.w600,
-                                          color: strength.color,
-                                        ),
-                                      ),
-                              );
-                            },
-                          ),
-                        IconButton(
-                          tooltip: _hidePassword
-                              ? 'Show password'
-                              : 'Hide password',
-                          icon: Icon(
-                            _hidePassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                          ),
-                          onPressed: () =>
-                              setState(() => _hidePassword = !_hidePassword),
-                        ),
-                      ],
-                    ),
-                  ),
-                  validator: (v) {
-                    if (v == null || v.isEmpty) return 'Enter your password';
-                    if (_registerMode && v.length < 8) {
-                      return 'Use at least 8 characters';
-                    }
-                    return null;
-                  },
-                ),
-              ),
-              if (_registerMode) ...[
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _confirm,
-                  focusNode: _confirmFocus,
-                  enabled: !_loading,
-                  obscureText: _hideConfirm,
-                  textInputAction: TextInputAction.done,
-                  autofillHints: const [AutofillHints.newPassword],
-                  style: _body(size: 14, color: _ink),
-                  onFieldSubmitted: (_) => _register(),
-                  decoration: InputDecoration(
-                    labelText: 'Confirm password',
-                    prefixIcon: const Icon(Icons.lock_outline_rounded),
                     suffixIcon: IconButton(
-                      tooltip: _hideConfirm ? 'Show password' : 'Hide password',
+                      tooltip: _hidePassword
+                          ? 'Show password'
+                          : 'Hide password',
                       icon: Icon(
-                        _hideConfirm
+                        _hidePassword
                             ? Icons.visibility_outlined
                             : Icons.visibility_off_outlined,
                       ),
                       onPressed: () =>
-                          setState(() => _hideConfirm = !_hideConfirm),
+                          setState(() => _hidePassword = !_hidePassword),
                     ),
                   ),
-                  validator: (v) {
-                    if (v == null || v.isEmpty) return 'Confirm your password';
-                    if (v != _password.text) return 'Passwords do not match';
-                    return null;
-                  },
+                  validator: (v) =>
+                      v == null || v.isEmpty ? 'Enter your password' : null,
                 ),
-              ],
-              SizedBox(height: _registerMode ? 4 : 8),
-              if (!_registerMode)
-                _Reveal(
-                  controller: _entrance,
-                  begin: 0.4,
-                  end: 0.8,
-                  child: Row(
-                    children: [
-                      Checkbox(
-                        value: _remember,
-                        activeColor: _primary,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        onChanged: _loading
-                            ? null
-                            : (v) => setState(() => _remember = v ?? false),
+              ),
+              const SizedBox(height: 8),
+              _Reveal(
+                controller: _entrance,
+                begin: 0.4,
+                end: 0.8,
+                child: Row(
+                  children: [
+                    Checkbox(
+                      value: _remember,
+                      activeColor: _primary,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(5),
                       ),
-                      Text(
-                        'Remember me',
-                        style: _body(size: 13.5, color: _muted),
-                      ),
-                      const Spacer(),
-                      TextButton(
-                        onPressed: _loading ? null : _forgotPassword,
-                        style: TextButton.styleFrom(
-                          foregroundColor: _primary,
-                          textStyle: _body(size: 14, weight: FontWeight.w500),
-                        ),
-                        child: const Text('Forgot password?'),
-                      ),
-                    ],
-                  ),
+                      onChanged: _loading
+                          ? null
+                          : (v) => setState(() => _remember = v ?? false),
+                    ),
+                    const Text(
+                      'Remember me',
+                      style: TextStyle(color: _muted, fontSize: 14),
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: _loading ? null : _forgotPassword,
+                      style: TextButton.styleFrom(foregroundColor: _primary),
+                      child: const Text('Forgot password?'),
+                    ),
+                  ],
                 ),
-              SizedBox(height: _registerMode ? 10 : 12),
+              ),
+              const SizedBox(height: 12),
               _Reveal(
                 controller: _entrance,
                 begin: 0.5,
                 end: 0.9,
                 child: _GradientButton(
-                  label: _registerMode ? 'Create account' : 'Log in',
+                  label: 'Log in',
                   loading: _loading,
-                  onPressed: _registerMode ? _register : _login,
+                  onPressed: _login,
                 ),
               ),
-              SizedBox(height: _registerMode ? 8 : 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    _registerMode
-                        ? 'Already have an account?'
-                        : "Don't have an account?",
-                    style: _body(size: 14, color: _muted),
-                  ),
-                  TextButton(
-                    onPressed: _loading ? null : _switchMode,
-                    style: TextButton.styleFrom(
-                      foregroundColor: _primary,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: const Size(0, 36),
-                      textStyle: _body(size: 14, weight: FontWeight.w600),
-                    ),
-                    child: Text(_registerMode ? 'Log in' : 'Register'),
-                  ),
-                ],
-              ),
-              SizedBox(height: _registerMode ? 4 : 8),
+              const SizedBox(height: 20),
               _Reveal(
                 controller: _entrance,
                 begin: 0.55,
                 end: 0.95,
-                child: _LegalNotice(
-                  action: _registerMode ? 'creating an account' : 'logging in',
-                ),
+                child: const _LegalNotice(),
               ),
             ],
           ),
@@ -1068,10 +697,10 @@ class _Logo extends StatelessWidget {
         const SizedBox(width: 10),
         Text(
           'Survey System',
-          style: _display(
-            size: 18,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
             color: dark ? _ink : Colors.white,
-            letterSpacing: -0.3,
           ),
         ),
       ],
@@ -1108,7 +737,7 @@ class _GradientButtonState extends State<_GradientButton> {
       onExit: (_) => setState(() => _hovered = false),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        height: 48,
+        height: 54,
         transform: Matrix4.translationValues(
           0,
           _hovered && !disabled ? -2 : 0,
@@ -1158,11 +787,17 @@ class _GradientButtonState extends State<_GradientButton> {
                         children: [
                           Text(
                             widget.label,
-                            style: _body(
-                              size: 15,
-                              weight: FontWeight.w600,
+                            style: const TextStyle(
                               color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
                             ),
+                          ),
+                          const SizedBox(width: 8),
+                          const Icon(
+                            Icons.arrow_forward_rounded,
+                            color: Colors.white,
+                            size: 20,
                           ),
                         ],
                       ),
@@ -1178,48 +813,38 @@ class _GradientButtonState extends State<_GradientButton> {
 /// "By logging in, you agree to the Terms & Conditions and Privacy Notice."
 /// Each link opens its text in a popup.
 class _LegalNotice extends StatelessWidget {
-  const _LegalNotice({required this.action});
-
-  /// "logging in" or "creating an account"
-  final String action;
+  const _LegalNotice();
 
   @override
   Widget build(BuildContext context) {
-    final style = _body(size: 12.5, height: 1.6, color: _muted);
+    const style = TextStyle(fontSize: 13, height: 1.6, color: _muted);
 
     return Wrap(
       alignment: WrapAlignment.center,
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 4,
       children: [
-        Text('By $action, you agree to the', style: style),
+        const Text('By logging in, you agree to the', style: style),
         _LegalLink(
           label: 'Terms & Conditions',
           onTap: () => _showLegal(context, _terms),
         ),
-        Text('and', style: style),
+        const Text('and', style: style),
         _LegalLink(
           label: 'Privacy Notice',
-          trailing: '.',
           onTap: () => _showLegal(context, _privacyNotice),
         ),
+        const Text('.', style: style),
       ],
     );
   }
 }
 
 class _LegalLink extends StatelessWidget {
-  const _LegalLink({
-    required this.label,
-    required this.onTap,
-    this.trailing = '',
-  });
+  const _LegalLink({required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;
-
-  /// Text drawn right after the icon (no gap), such as a period.
-  final String trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -1232,24 +857,17 @@ class _LegalLink extends StatelessWidget {
           children: [
             Text(
               label,
-              style:
-                  _body(
-                    size: 12.5,
-                    height: 1.6,
-                    color: _primary,
-                    weight: FontWeight.w600,
-                  ).copyWith(
-                    decoration: TextDecoration.underline,
-                    decorationColor: _primary,
-                  ),
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.6,
+                color: _primary,
+                fontWeight: FontWeight.w600,
+                decoration: TextDecoration.underline,
+                decorationColor: _primary,
+              ),
             ),
             const SizedBox(width: 3),
-            const Icon(Icons.open_in_new_rounded, size: 13, color: _primary),
-            if (trailing.isNotEmpty)
-              Text(
-                trailing,
-                style: _body(size: 12.5, height: 1.6, color: _muted),
-              ),
+            const Icon(Icons.open_in_new_rounded, size: 14, color: _primary),
           ],
         ),
       ),
@@ -1271,7 +889,7 @@ Widget _blob(double size, Color color, double alpha) => Container(
   ),
 );
 
-/// Light gradient + drifting color glows + a faint dot grid.
+/// Drifting gradient blobs behind the mobile layout.
 class _SoftBackground extends StatelessWidget {
   const _SoftBackground({required this.float});
   final AnimationController float;
@@ -1280,49 +898,308 @@ class _SoftBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     return Positioned.fill(
       child: IgnorePointer(
-        child: Stack(
-          children: [
-            // Base: very light indigo -> neutral -> very light cyan.
-            const Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFFEEF0FF), _bg, Color(0xFFE6F8FC)],
+        child: AnimatedBuilder(
+          animation: float,
+          builder: (context, _) {
+            final v = Curves.easeInOut.transform(float.value);
+            return Stack(
+              children: [
+                Positioned(
+                  top: -140 + v * 30,
+                  left: -120 + v * 20,
+                  child: _blob(420, _primary, 0.3),
+                ),
+                Positioned(
+                  bottom: -160 + v * 30,
+                  right: -140 + v * 20,
+                  child: _blob(440, _accent, 0.3),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Left-hand gradient panel shown on wide screens.
+class _BrandPanel extends StatelessWidget {
+  const _BrandPanel({
+    required this.entrance,
+    required this.float,
+    required this.onLogoTap,
+  });
+
+  final AnimationController entrance;
+  final AnimationController float;
+  final VoidCallback onLogoTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return Container(
+      clipBehavior: Clip.hardEdge,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [_primaryDeep, _primary, Color(0xFF0E7490)],
+        ),
+      ),
+      child: Stack(
+        children: [
+          // Drifting light blobs.
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: float,
+                builder: (context, _) {
+                  final v = Curves.easeInOut.transform(float.value);
+                  return Stack(
+                    children: [
+                      Positioned(
+                        top: -100 + v * 40,
+                        right: -120 + v * 30,
+                        child: _blob(420, Colors.white, 0.18),
+                      ),
+                      Positioned(
+                        bottom: -160 - v * 30,
+                        left: -100 + v * 40,
+                        child: _blob(460, _accent, 0.45),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(56),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _Reveal(
+                  controller: entrance,
+                  begin: 0,
+                  end: 0.4,
+                  offset: -16,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      onTap: onLogoTap,
+                      child: const _Logo(),
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                _Reveal(
+                  controller: entrance,
+                  begin: 0.2,
+                  end: 0.9,
+                  offset: 40,
+                  child: _FloatingCards(entrance: entrance, float: float),
+                ),
+                const SizedBox(height: 48),
+                _Reveal(
+                  controller: entrance,
+                  begin: 0.35,
+                  end: 0.75,
+                  child: Text(
+                    'Ask the right questions.\nSee the answers clearly.',
+                    style: textTheme.headlineMedium?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      height: 1.2,
+                      letterSpacing: -0.5,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _Reveal(
+                  controller: entrance,
+                  begin: 0.45,
+                  end: 0.85,
+                  child: Text(
+                    'Build surveys, collect responses, and review results in one place.',
+                    style: textTheme.bodyLarge?.copyWith(
+                      color: Colors.white.withValues(alpha: 0.8),
+                      height: 1.6,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Two translucent cards that float gently on the brand panel.
+class _FloatingCards extends StatelessWidget {
+  const _FloatingCards({required this.entrance, required this.float});
+
+  final AnimationController entrance;
+  final AnimationController float;
+
+  static const _bars = [0.4, 0.65, 0.5, 0.85, 0.6, 0.95];
+
+  Widget _glass({required Widget child}) => Container(
+    padding: const EdgeInsets.all(20),
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: 0.14),
+      borderRadius: BorderRadius.circular(22),
+      border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.12),
+          blurRadius: 40,
+          offset: const Offset(0, 20),
+        ),
+      ],
+    ),
+    child: child,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 290,
+      child: AnimatedBuilder(
+        animation: float,
+        builder: (context, _) {
+          final v = Curves.easeInOut.transform(float.value);
+          return Stack(
+            children: [
+              Positioned(
+                left: 0,
+                top: 0 + v * 12,
+                width: 270,
+                child: _glass(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Responses today',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.75),
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        '248',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 32,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      AnimatedBuilder(
+                        animation: entrance,
+                        builder: (context, _) {
+                          final t = Interval(
+                            0.5,
+                            1,
+                            curve: Curves.easeOutBack,
+                          ).transform(entrance.value);
+                          return SizedBox(
+                            height: 60,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                for (var i = 0; i < _bars.length; i++) ...[
+                                  Expanded(
+                                    child: Container(
+                                      height: (60 * _bars[i] * t).clamp(
+                                        0.0,
+                                        60.0,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: i == 5
+                                            ? Colors.white
+                                            : Colors.white.withValues(
+                                                alpha: 0.4,
+                                              ),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                    ),
+                                  ),
+                                  if (i != _bars.length - 1)
+                                    const SizedBox(width: 6),
+                                ],
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                   ),
                 ),
               ),
-            ),
-
-            // Slowly drifting glows.
-            AnimatedBuilder(
-              animation: float,
-              builder: (context, _) {
-                final v = Curves.easeInOut.transform(float.value);
-                return Stack(
-                  children: [
-                    Positioned(
-                      top: -160 + v * 30,
-                      left: -140 + v * 20,
-                      child: _blob(520, _primary, 0.28),
-                    ),
-                    Positioned(
-                      bottom: -180 + v * 30,
-                      right: -160 + v * 20,
-                      child: _blob(540, _accent, 0.28),
-                    ),
-                    Positioned(
-                      bottom: 80 - v * 20,
-                      left: -120,
-                      child: _blob(320, _primary, 0.12),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ],
-        ),
+              Positioned(
+                right: 0,
+                top: 130 - v * 12,
+                width: 240,
+                child: _glass(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            color: Colors.white,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'Household Survey',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '82%',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.8),
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: 0.82),
+                        duration: const Duration(milliseconds: 1800),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, value, _) => ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: LinearProgressIndicator(
+                            value: value,
+                            minHeight: 8,
+                            color: Colors.white,
+                            backgroundColor: Colors.white.withValues(
+                              alpha: 0.2,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1352,35 +1229,7 @@ class _LegalDoc {
 void _showLegal(BuildContext context, _LegalDoc doc) {
   showDialog<void>(
     context: context,
-    builder: (context) => _LegalDialog(doc: doc),
-  );
-}
-
-class _LegalDialog extends StatefulWidget {
-  const _LegalDialog({required this.doc});
-
-  final _LegalDoc doc;
-
-  @override
-  State<_LegalDialog> createState() => _LegalDialogState();
-}
-
-class _LegalDialogState extends State<_LegalDialog> {
-  // One controller shared by the list and the scrollbar, so the scrollbar
-  // thumb can be grabbed and dragged with the mouse.
-  final _scroll = ScrollController();
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final doc = widget.doc;
-
-    return Dialog(
+    builder: (context) => Dialog(
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: ConstrainedBox(
@@ -1398,7 +1247,11 @@ class _LegalDialogState extends State<_LegalDialog> {
                   Expanded(
                     child: Text(
                       doc.title,
-                      style: _display(size: 22, letterSpacing: -0.4),
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: _ink,
+                      ),
                     ),
                   ),
                   IconButton(
@@ -1411,58 +1264,40 @@ class _LegalDialogState extends State<_LegalDialog> {
             ),
             const Divider(height: 24),
             Flexible(
-              // Hides the automatic scrollbar so only ours shows. Flutter's
-              // default already keeps the mouse from dragging the text, so the
-              // scrollbar thumb can be grabbed. Wheel scrolling still works.
-              child: ScrollConfiguration(
-                behavior: ScrollConfiguration.of(context)
-                    .copyWith(scrollbars: false),
-                child: ScrollbarTheme(
-                  data: ScrollbarThemeData(
-                    thickness: const WidgetStatePropertyAll(10),
-                    radius: const Radius.circular(8),
-                    thumbColor: WidgetStatePropertyAll(
-                      _muted.withValues(alpha: 0.45),
+              child: Scrollbar(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
+                  shrinkWrap: true,
+                  children: [
+                    Text(
+                      doc.intro,
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        height: 1.6,
+                        color: _muted,
+                      ),
                     ),
-                  ),
-                  child: Scrollbar(
-                    controller: _scroll,
-                    thumbVisibility: true,
-                    interactive: true,
-                    child: ListView(
-                      controller: _scroll,
-                      // Right padding is larger so text never sits under
-                      // the scrollbar thumb.
-                      padding: const EdgeInsets.fromLTRB(28, 0, 24, 16),
-                      shrinkWrap: true,
-                      children: [
-                        Text(
-                          doc.intro,
-                          style: _body(size: 14.5, height: 1.65, color: _muted),
+                    for (final s in doc.sections) ...[
+                      const SizedBox(height: 20),
+                      Text(
+                        s.heading,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: _ink,
                         ),
-                        for (final s in doc.sections) ...[
-                          const SizedBox(height: 20),
-                          Text(
-                            s.heading,
-                            style: _display(
-                              size: 16,
-                              weight: FontWeight.w700,
-                              letterSpacing: -0.2,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            s.body,
-                            style: _body(
-                              size: 14.5,
-                              height: 1.65,
-                              color: _muted,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        s.body,
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          height: 1.6,
+                          color: _muted,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
@@ -1475,7 +1310,6 @@ class _LegalDialogState extends State<_LegalDialog> {
                   style: FilledButton.styleFrom(
                     backgroundColor: _primary,
                     padding: const EdgeInsets.symmetric(vertical: 16),
-                    textStyle: _body(size: 15, weight: FontWeight.w600),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -1487,8 +1321,8 @@ class _LegalDialogState extends State<_LegalDialog> {
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 const _privacyNotice = _LegalDoc(
