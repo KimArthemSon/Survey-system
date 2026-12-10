@@ -12,11 +12,14 @@ class User extends Authenticatable
     use HasApiTokens, HasFactory, Notifiable;
 
     protected $fillable = [
-        'name',
+        'client_id',
+        // 'name',             <-- REMOVED
         'email',
         'password',
         'role',
-        'status',
+        'status',             // <-- MUST BE HERE for the approval controller
+        'profile_img',
+        'email_verified_at',
         'rejection_reason',
     ];
 
@@ -25,10 +28,15 @@ class User extends Authenticatable
         'remember_token',
     ];
 
-    // Cast enums to standard PHP strings/arrays if needed
     protected $casts = [
         'password' => 'hashed',
         'role' => 'string',
         'status' => 'string',
+        'email_verified_at' => 'datetime',
     ];
+
+    public function client()
+    {
+        return $this->belongsTo(Client::class);
+    }
 }
