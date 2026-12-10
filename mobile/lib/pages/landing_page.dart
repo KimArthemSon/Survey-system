@@ -86,39 +86,54 @@ class _LandingPageState extends State<LandingPage>
     super.dispose();
   }
 
-   @override
+  @override
   Widget build(BuildContext context) {
-    final isWide = MediaQuery.sizeOf(context).width >= _wideBreakpoint;
-
-    return Scaffold(
-      backgroundColor: _bg,
-      body: Stack(
-        children: [
-          // Soft decorative glow behind the hero.
-          const Positioned(
-            top: -160,
-            right: -120,
-            child: _Glow(color: _accent, size: 480),
-          ),
-          const Positioned(
-            top: -100,
-            left: -160,
-            child: _Glow(color: _primary, size: 420),
-          ),
-          SingleChildScrollView(
-            child: Column(
-              children: [
-                _Section(child: _navbar(isWide)),
-                _Section(child: _hero(isWide)),
-                _Section(key: _featuresKey, child: _features(isWide)),
-                _Section(key: _stepsKey, child: _steps(isWide)),
-                _Section(key: _contactKey, child: _contact(isWide)),
-                _Section(child: _ctaBand(isWide)),
-                _Section(child: _footer(isWide)),
-              ],
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: _navy,
+        body: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _goToLogin,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: AnimatedBuilder(
+                animation: _c,
+                builder: (context, _) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Opacity(
+                      opacity: _nameA.value,
+                      child: Text(
+                        _appName.toUpperCase(),
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: 10 - 8 * _nameA.value,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Opacity(
+                      opacity: _tagA.value,
+                      child: Text(
+                        _tagline,
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.inter(
+                          fontSize: 14,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
