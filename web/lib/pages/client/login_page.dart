@@ -8,8 +8,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 
-import '../core/config/api_config.dart';
-import 'sticker_logo.dart';
+import '../../core/config/api_config.dart';
+import '../sticker_logo.dart';
 
 // Same palette as the landing page.
 const _primary = Color(0xFF4F46E5);
@@ -1164,12 +1164,6 @@ class _GradientButtonState extends State<_GradientButton> {
                               color: Colors.white,
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          const Icon(
-                            Icons.arrow_forward_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
                         ],
                       ),
               ),
@@ -1300,10 +1294,7 @@ class _SoftBackground extends StatelessWidget {
                 ),
               ),
             ),
-            // Faint dot grid for texture.
-            const Positioned.fill(
-              child: CustomPaint(painter: _DotGridPainter()),
-            ),
+
             // Slowly drifting glows.
             AnimatedBuilder(
               animation: float,
@@ -1335,24 +1326,6 @@ class _SoftBackground extends StatelessWidget {
       ),
     );
   }
-}
-
-class _DotGridPainter extends CustomPainter {
-  const _DotGridPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = _primary.withValues(alpha: 0.08);
-    const gap = 28.0;
-    for (double x = gap / 2; x < size.width; x += gap) {
-      for (double y = gap / 2; y < size.height; y += gap) {
-        canvas.drawCircle(Offset(x, y), 1.2, paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 // ---------------------------------------------------------------------------

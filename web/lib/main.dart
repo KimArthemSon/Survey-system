@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'package:google_fonts/google_fonts.dart'; // added
+import 'package:google_fonts/google_fonts.dart';
 
-import 'pages/dashboard_page.dart';
-import 'pages/landing_page.dart';
-import 'pages/login_page.dart';
+import 'pages/admin/admin_dashboard_page.dart';
+import 'pages/client/dashboard_page.dart';
+import 'pages/client/landing_page.dart';
+import 'pages/client/login_page.dart';
+import 'pages/client/respondent_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,10 +37,38 @@ class SurveyApp extends StatelessWidget {
       theme: ThemeData(colorSchemeSeed: const Color(0xFF4F46E5)),
       initialRoute: '/',
       routes: {
+        // Client: landing > login (with registration) > dashboard
         '/': (context) => const LandingPage(),
         '/login': (context) => const LoginPage(),
         '/dashboard': (context) => const DashboardPage(),
+
+        '/admin': (context) => const AdminDashboardPage(),
+        // Placeholders until these pages are built.
+        '/admin/clients': (context) => const _Placeholder('Clients'),
+        '/admin/reports': (context) => const _Placeholder('Operation reports'),
+      },
+      // Public survey link: /#/s/<code> opens the respondent page (no login).
+      onGenerateRoute: (settings) {
+        final name = settings.name ?? '';
+        if (name.startsWith('/s/')) {
+          return MaterialPageRoute<void>(
+            settings: settings,
+            builder: (_) => RespondentPage(code: name.substring(3)),
+          );
+        }
+        return null;
       },
     );
   }
+}
+
+class _Placeholder extends StatelessWidget {
+  const _Placeholder(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: const Center(child: Text('Coming soon')),
+      );
 }

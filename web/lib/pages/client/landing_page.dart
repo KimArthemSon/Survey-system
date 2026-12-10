@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import 'sticker_logo.dart';
+import '../sticker_logo.dart';
 
 const _primary = Color(0xFF4F46E5);
 const _accent = Color(0xFF06B6D4);
@@ -190,14 +190,14 @@ class _LandingPageState extends State<LandingPage> {
 
   Widget _heroCopy(bool isWide) {
     const textAlign = TextAlign.center;
-    final fontSize = isWide ? 56.0 : 40.0;
-
-    // Slightly looser line height, tighter tracking: better for big type.
     final headline = _display(
-      size: fontSize,
-      weight: FontWeight.w800,
+      size: isWide ? 56.0 : 40.0,
       height: 1.18,
       letterSpacing: isWide ? -1.5 : -1.0,
+    );
+    const padding = EdgeInsets.symmetric(horizontal: 28, vertical: 20);
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
     );
 
     return Column(
@@ -216,7 +216,7 @@ class _LandingPageState extends State<LandingPage> {
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
           child: Text(
-            'Take surveys and assessments online. Manage field officers '
+            'Create surveys and assessments online. Manage field officers '
             'and track responses in one place.',
             textAlign: textAlign,
             style: _body(size: 17, height: 1.65, color: _muted),
@@ -228,34 +228,24 @@ class _LandingPageState extends State<LandingPage> {
           runSpacing: 12,
           alignment: WrapAlignment.center,
           children: [
-            FilledButton.icon(
+            FilledButton(
               onPressed: _goToLogin,
-              icon: const Icon(Icons.arrow_forward_rounded, size: 20),
-              label: const Text('Get started'),
               style: FilledButton.styleFrom(
                 backgroundColor: _primary,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 28,
-                  vertical: 20,
-                ),
+                padding: padding,
                 textStyle: _body(size: 16, weight: FontWeight.w600),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
+                shape: shape,
               ),
+              child: const Text('Get started'),
             ),
-            TextButton(
+            OutlinedButton(
               onPressed: () => _scrollTo(_stepsKey),
-              style: TextButton.styleFrom(
+              style: OutlinedButton.styleFrom(
                 foregroundColor: _ink,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 20,
-                ),
+                side: const BorderSide(color: Color(0xFFE2E5EF)),
+                padding: padding,
                 textStyle: _body(size: 16, weight: FontWeight.w500),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
+                shape: shape,
               ),
               child: const Text('See how it works'),
             ),
