@@ -16,7 +16,6 @@ dependencies:
   flutter_dotenv: ^6.0.2
   http: ^1.6.0
   flutter_secure_storage: ^11.2.0
-  google_fonts: ^9.0.0
   # web: ^1.1.0   <-- REMOVE this line. It comes automatically now that the name collision is gone.
 
 dev_dependencies:
