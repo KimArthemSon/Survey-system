@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/auth_service.dart';
+import '../../core/config/api_config.dart';
 
 // ---------------------------------------------------------------------------
 // Shared admin UI: colors, text styles, sidebar, page shell, panel, badge.
@@ -39,7 +40,8 @@ class AdminShell extends StatelessWidget {
 
   final Widget Function(BuildContext context, bool compact) builder;
 
-  /// Clients waiting for approval. Shown as a badge on the "Clients" menu item.
+  /// Clients waiting for approval. Shown as a badge on the "Client approvals"
+  /// menu item.
   final int pendingCount;
 
   @override
@@ -163,11 +165,12 @@ class AdminSidebar extends StatelessWidget {
             ),
             item(Icons.space_dashboard_rounded, 'Dashboard', '/admin'),
             item(
-              Icons.apartment_rounded,
-              'Clients',
-              '/admin/clients',
+              Icons.pending_actions_rounded,
+              'Client approvals',
+              '/admin/approvals',
               badge: pendingCount,
             ),
+            item(Icons.apartment_rounded, 'Clients', '/admin/clients'),
             item(Icons.insights_rounded, 'Operation reports', '/admin/reports'),
             const Spacer(),
             Padding(
@@ -233,8 +236,47 @@ class AdminBadge extends StatelessWidget {
   );
 }
 
+/// Client logo with a placeholder when there is none or it fails to load.
+/// The URL is resolved against the API base URL, so it works locally and when
+/// the app is deployed.
+class AdminClientLogo extends StatelessWidget {
+  const AdminClientLogo(this.url, {super.key, this.size = 36});
+  final String? url;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: adminSurface,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(
+        Icons.apartment_rounded,
+        size: size * 0.55,
+        color: adminMuted,
+      ),
+    );
+
+    final resolved = ApiConfig.resolveUrl(url);
+    if (resolved == null) return placeholder;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Image.network(
+        resolved,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => placeholder,
+      ),
+    );
+  }
+}
+
 /// Where a client stands. New registrations start as [pending].
-enum ClientStatus { pending, active, rejected, banned }
+enum ClientStatus { pending, active, rejected, banned, deactivated }
 
 class ClientStatusBadge extends StatelessWidget {
   const ClientStatusBadge(this.status, {super.key});
@@ -246,5 +288,6 @@ class ClientStatusBadge extends StatelessWidget {
     ClientStatus.active => const AdminBadge('Active', adminGreen),
     ClientStatus.rejected => const AdminBadge('Rejected', adminMuted),
     ClientStatus.banned => const AdminBadge('Banned', adminRed),
+    ClientStatus.deactivated => const AdminBadge('Deactivated', adminMuted),
   };
 }

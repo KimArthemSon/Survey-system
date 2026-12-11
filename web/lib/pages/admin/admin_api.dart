@@ -6,6 +6,7 @@ import 'admin_shared.dart';
 // token and the error handling (ApiException) are the same as the login.
 //
 //   GET  /admin/pending-clients       clients waiting for approval
+//   GET  /admin/clients               every registered client
 //   POST /admin/clients/{id}/approve  (no body)
 //   POST /admin/clients/{id}/reject   { "reason": "..." }  max 500 chars
 // ---------------------------------------------------------------------------
@@ -62,6 +63,7 @@ class ClientRecord {
     'active' || 'approved' => ClientStatus.active,
     'rejected' => ClientStatus.rejected,
     'banned' => ClientStatus.banned,
+    'deactivated' => ClientStatus.deactivated,
     _ => ClientStatus.pending,
   };
 
@@ -96,6 +98,19 @@ class AdminApi {
   /// Clients that registered and are waiting for the admin.
   Future<List<ClientRecord>> pendingClients() async {
     final res = await _api.get('/admin/pending-clients');
+    final list = (res['data'] as List?) ?? const [];
+    return list
+        .map((e) => ClientRecord.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Every registered client, newest first. Optional status filter:
+  /// pending, active, rejected, banned.
+  Future<List<ClientRecord>> allClients({String? status}) async {
+    final res = await _api.get(
+      '/admin/clients',
+      query: status == null ? null : {'status': status},
+    );
     final list = (res['data'] as List?) ?? const [];
     return list
         .map((e) => ClientRecord.fromJson(e as Map<String, dynamic>))
