@@ -7,8 +7,9 @@ import 'admin_shared.dart';
 //
 // Shows a quick picture of the whole system: total clients, active surveys
 // and total responses, plus the newest clients with their status.
-// Approving / rejecting new clients happens in the Clients page (A4).
-// Menu: Dashboard, Clients (A4), Operation Reports (A5), Log out.
+// Approving / rejecting new clients happens in the Client approvals page (A4).
+// The Clients page (A4.1) lists all registered clients.
+// Menu: Dashboard, Client approvals, Clients, Operation Reports, Log out.
 //
 // The numbers and clients below are SAMPLE DATA until the Laravel API is
 // connected (see the TODOs).
@@ -228,7 +229,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
   Widget _clientRow(ClientSummary c, bool compact) {
     final status = ClientStatusBadge(c.status);
 
-    // Pending / rejected clients are handled in the Clients page.
+    // Pending clients are handled in the Client approvals page.
     final canBan =
         c.status == ClientStatus.active || c.status == ClientStatus.banned;
 
@@ -237,8 +238,13 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
       onSelected: (v) {
         if (v == 'ban') _toggleBan(c);
         if (v == 'open') {
-          // TODO: pass the client id once real data is loaded.
-          Navigator.of(context).pushReplacementNamed('/admin/clients');
+          // Pending clients are reviewed in Client approvals. The others are
+          // listed in Clients.
+          Navigator.of(context).pushReplacementNamed(
+            c.status == ClientStatus.pending
+                ? '/admin/approvals'
+                : '/admin/clients',
+          );
         }
       },
       itemBuilder: (_) => [
@@ -258,7 +264,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
           value: 'open',
           child: Text(
             c.status == ClientStatus.pending
-                ? 'Review in Clients'
+                ? 'Review in Client approvals'
                 : 'Open in Clients',
           ),
         ),

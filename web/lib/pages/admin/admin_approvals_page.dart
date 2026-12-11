@@ -6,24 +6,24 @@ import 'admin_api.dart';
 import 'admin_shared.dart';
 
 // ---------------------------------------------------------------------------
-// Admin: clients (web app), module A4.
+// Admin: client approvals (web app), module A4.
 //
 // Shows the client registrations that are waiting for approval, with
 // Approve / Reject actions. Data comes from GET /admin/pending-clients.
 // The list is only changed after the server confirms an action.
 //
-// TODO: when the backend has an endpoint that lists ALL clients, add the
-// Active / Rejected / Banned filters and ban / unban back to this page.
+// All registered clients (active, rejected, banned) are listed in
+// admin_clients_page.dart, which uses GET /admin/clients.
 // ---------------------------------------------------------------------------
 
-class AdminClientsPage extends StatefulWidget {
-  const AdminClientsPage({super.key});
+class AdminApprovalsPage extends StatefulWidget {
+  const AdminApprovalsPage({super.key});
 
   @override
-  State<AdminClientsPage> createState() => _AdminClientsPageState();
+  State<AdminApprovalsPage> createState() => _AdminApprovalsPageState();
 }
 
-class _AdminClientsPageState extends State<AdminClientsPage> {
+class _AdminApprovalsPageState extends State<AdminApprovalsPage> {
   final _api = AdminApi.instance;
 
   List<ClientRecord> _clients = [];
@@ -167,7 +167,7 @@ class _AdminClientsPageState extends State<AdminClientsPage> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Clients',
+                          'Client approvals',
                           style: adminDisplay(compact ? 24 : 28),
                         ),
                       ),
@@ -331,7 +331,7 @@ class _AdminClientsPageState extends State<AdminClientsPage> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _Logo(c.logoUrl),
+            AdminClientLogo(c.logoUrl),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -375,7 +375,7 @@ class _AdminClientsPageState extends State<AdminClientsPage> {
             flex: _flex[0],
             child: Row(
               children: [
-                _Logo(c.logoUrl),
+                AdminClientLogo(c.logoUrl),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -416,37 +416,6 @@ class _AdminClientsPageState extends State<AdminClientsPage> {
             child: Align(alignment: Alignment.centerRight, child: _actions(c)),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Client logo with a placeholder when there is none or it fails to load.
-class _Logo extends StatelessWidget {
-  const _Logo(this.url);
-  final String? url;
-
-  @override
-  Widget build(BuildContext context) {
-    final placeholder = Container(
-      width: 36,
-      height: 36,
-      decoration: BoxDecoration(
-        color: adminSurface,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: const Icon(Icons.apartment_rounded, size: 20, color: adminMuted),
-    );
-
-    if (url == null || url!.isEmpty) return placeholder;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: Image.network(
-        url!,
-        width: 36,
-        height: 36,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => placeholder,
       ),
     );
   }

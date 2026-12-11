@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ClientApprovalController;
+use App\Http\Controllers\Api\AdminClientController;
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\Client\FieldOfficerController;
 use App\Http\Controllers\Api\Officer\OfficerAuthController;
@@ -79,6 +80,9 @@ Route::middleware(['auth:sanctum', 'admin'])->group(function () {
     Route::get('/admin/pending-clients', [ClientApprovalController::class, 'index']);
     Route::post('/admin/clients/{id}/approve', [ClientApprovalController::class, 'approve']);
     Route::post('/admin/clients/{id}/reject', [ClientApprovalController::class, 'reject']);
+
+    // All registered clients (approvals stay in ClientApprovalController)
+    Route::get('/admin/clients', [AdminClientController::class, 'index']);
 
     // Admin Account CRUD
     Route::get('/admin/admins', [AdminUserController::class, 'index']);

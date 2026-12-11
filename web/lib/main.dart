@@ -7,8 +7,8 @@ import 'pages/client/dashboard_page.dart';
 import 'pages/client/landing_page.dart';
 import 'pages/auth/login_page.dart';
 import 'pages/client/respondent_page.dart';
-import 'pages/admin/admin_client_page.dart';
-import 'pages/admin/admin_dashboard_page.dart';
+import 'pages/admin/admin_approvals_page.dart';
+import 'pages/admin/admin_clients_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,6 +45,7 @@ class SurveyApp extends StatelessWidget {
         '/dashboard': (context) => const DashboardPage(),
 
         '/admin': (context) => const AdminDashboardPage(),
+        '/admin/approvals': (context) => const AdminApprovalsPage(),
         '/admin/clients': (context) => const AdminClientsPage(),
         // Placeholder until this page is built.
         '/admin/reports': (context) => const _Placeholder('Operation reports'),
