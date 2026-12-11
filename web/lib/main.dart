@@ -5,8 +5,10 @@ import 'package:google_fonts/google_fonts.dart';
 import 'pages/admin/admin_dashboard_page.dart';
 import 'pages/client/dashboard_page.dart';
 import 'pages/client/landing_page.dart';
-import 'pages/client/login_page.dart';
+import 'pages/auth/login_page.dart';
 import 'pages/client/respondent_page.dart';
+import 'pages/admin/admin_client_page.dart';
+import 'pages/admin/admin_dashboard_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -43,8 +45,8 @@ class SurveyApp extends StatelessWidget {
         '/dashboard': (context) => const DashboardPage(),
 
         '/admin': (context) => const AdminDashboardPage(),
-        // Placeholders until these pages are built.
-        '/admin/clients': (context) => const _Placeholder('Clients'),
+        '/admin/clients': (context) => const AdminClientsPage(),
+        // Placeholder until this page is built.
         '/admin/reports': (context) => const _Placeholder('Operation reports'),
       },
       // Public survey link: /#/s/<code> opens the respondent page (no login).
@@ -68,7 +70,7 @@ class _Placeholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: const Center(child: Text('Coming soon')),
-      );
+    appBar: AppBar(title: Text(title)),
+    body: const Center(child: Text('Coming soon')),
+  );
 }

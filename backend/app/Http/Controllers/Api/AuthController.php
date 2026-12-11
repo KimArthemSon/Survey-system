@@ -39,9 +39,9 @@ class AuthController extends Controller
 
         // Invalidate old unused OTPs for this email
         OtpCode::where('email', $request->email)
-               ->where('purpose', 'registration')
-               ->whereNull('used_at')
-               ->update(['used_at' => now()]);
+            ->where('purpose', 'registration')
+            ->whereNull('used_at')
+            ->update(['used_at' => now()]);
 
         OtpCode::create([
             'email'      => $request->email,
@@ -108,7 +108,7 @@ class AuthController extends Controller
 
         // 1. Verify the temporary token from Cache
         $cachedToken = Cache::get('verified_email_' . $request->email);
-        
+
         if (!$cachedToken || !hash_equals($cachedToken, $request->verification_token)) {
             return response()->json([
                 'success' => false,
@@ -137,7 +137,7 @@ class AuthController extends Controller
             'role'              => 'client',
             'status'            => 'pending',
             'profile_img'       => $profileUrl,
-            'email_verified_at' => Carbon::now(), 
+            'email_verified_at' => Carbon::now(),
         ]);
 
         // 5. Clear the token from Cache so it can't be reused
@@ -239,7 +239,7 @@ class AuthController extends Controller
             return response()->json(['success' => false, 'message' => 'Account rejected. Reason: ' . $reason], 403);
         }
 
-        if ($user->status !== 'active') {
+        if (!in_array($user->status, ['active', 'approved'], true)) {
             return response()->json(['success' => false, 'message' => 'Your account is ' . $user->status . '.'], 403);
         }
 
