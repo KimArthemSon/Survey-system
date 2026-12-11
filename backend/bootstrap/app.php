@@ -5,6 +5,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Auth\AuthenticationException;
+use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -16,6 +17,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
        $middleware->alias([
         'admin' => \App\Http\Middleware\EnsureUserIsAdmin::class,
+        'client' => \App\Http\Middleware\EnsureClient::class,
+        'field_officer' => \App\Http\Middleware\EnsureFieldOfficer::class,
+        'web.user' => \App\Http\Middleware\EnsureWebUser::class,
     ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
@@ -51,7 +55,15 @@ return Application::configure(basePath: dirname(__DIR__))
                     ], 404);
                 }
 
-                // 4. Generic Server Errors (500)
+                // 4. Wrong HTTP method for an existing route
+                if ($e instanceof MethodNotAllowedHttpException) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Method not allowed for this endpoint.',
+                    ], 405, $e->getHeaders());
+                }
+
+                // 5. Generic Server Errors (500)
                 return response()->json([
                     'success' => false,
                     'message' => $e->getMessage() ?: 'Internal server error.',

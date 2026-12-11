@@ -4,6 +4,8 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ClientApprovalController;
 use App\Http\Controllers\Api\AdminUserController;
+use App\Http\Controllers\Api\Client\FieldOfficerController;
+use App\Http\Controllers\Api\Officer\OfficerAuthController;
 
 /*
 |--------------------------------------------------------------------------
@@ -11,25 +13,58 @@ use App\Http\Controllers\Api\AdminUserController;
 |--------------------------------------------------------------------------
 */
 // Registration Flow (Verify First, Register Second)
-Route::post('/send-otp', [AuthController::class, 'sendOtp']);
-Route::post('/verify-otp', [AuthController::class, 'verifyOtp']);
+Route::post('/send-otp', [AuthController::class, 'sendOtp'])->middleware('throttle:5,1');
+Route::post('/verify-otp', [AuthController::class, 'verifyOtp'])->middleware('throttle:5,1');
 Route::post('/register', [AuthController::class, 'register']);
 
 // Password Recovery
-Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
-Route::post('/reset-password', [AuthController::class, 'resetPassword']);
+Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
+Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1');
 
 // Login
-Route::post('/login', [AuthController::class, 'login']);
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+
+// Field officer login (rate limited inside the controller)
+Route::post('/officer/login', [OfficerAuthController::class, 'login']);
 
 /*
 |--------------------------------------------------------------------------
-| Protected Routes (Requires Sanctum Token)
+| Protected Routes (Admin and client accounts)
 |--------------------------------------------------------------------------
 */
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'web.user'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me', [AuthController::class, 'me']);
+});
+
+/*
+|--------------------------------------------------------------------------
+| Client Only Routes
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth:sanctum', 'client'])
+    ->prefix('client/field-officers')
+    ->controller(FieldOfficerController::class)
+    ->group(function () {
+        Route::get('/', 'index');
+        Route::post('/', 'store');
+        Route::get('/{id}', 'show')->whereNumber('id');
+        Route::patch('/{id}', 'update')->whereNumber('id');
+        Route::post('/{id}/token', 'regenerateToken')->whereNumber('id');
+        Route::post('/{id}/revoke', 'revoke')->whereNumber('id');
+        Route::post('/{id}/deactivate', 'deactivate')->whereNumber('id');
+        Route::post('/{id}/activate', 'activate')->whereNumber('id');
+        Route::get('/{id}/activity', 'activity')->whereNumber('id');
+    });
+
+/*
+|--------------------------------------------------------------------------
+| Field Officer Routes (Mobile app)
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth:sanctum', 'field_officer'])->prefix('officer')->group(function () {
+    Route::get('/me', [OfficerAuthController::class, 'me']);
+    Route::post('/logout', [OfficerAuthController::class, 'logout']);
 });
 
 /*
