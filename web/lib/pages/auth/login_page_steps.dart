@@ -563,10 +563,7 @@ class _LoginPageStepsState extends State<LoginPage>
       return ('Welcome back', 'Log in to manage surveys and view responses.');
     }
     return switch (_step) {
-      0 => (
-        'Create account',
-        'Start with your email. We will send a code to verify it.',
-      ),
+      0 => ('Create account', 'Verify with your email.'),
       1 => (
         'Check your email',
         'We sent a 6-digit code to ${_email.text.trim()}.',
