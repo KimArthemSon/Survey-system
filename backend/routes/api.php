@@ -6,6 +6,8 @@ use App\Http\Controllers\Api\ClientApprovalController;
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\Client\FieldOfficerController;
 use App\Http\Controllers\Api\Officer\OfficerAuthController;
+use App\Http\Controllers\Api\Client\SurveyController;
+use App\Http\Controllers\Api\Client\ChoiceListController;
 
 /*
 |--------------------------------------------------------------------------
@@ -85,3 +87,17 @@ Route::middleware(['auth:sanctum', 'admin'])->group(function () {
     Route::put('/admin/admins/{id}', [AdminUserController::class, 'update']);
     Route::delete('/admin/admins/{id}', [AdminUserController::class, 'destroy']);
 });
+
+Route::middleware(['auth:sanctum', 'client'])->prefix('client')->group(function () {
+    Route::get('/surveys', [SurveyController::class, 'index']);
+    Route::post('/surveys', [SurveyController::class, 'store']);
+    Route::get('/surveys/{id}', [SurveyController::class, 'show'])->whereNumber('id');
+    Route::patch('/surveys/{id}', [SurveyController::class, 'update'])->whereNumber('id');
+    Route::delete('/surveys/{id}', [SurveyController::class, 'destroy'])->whereNumber('id');
+    Route::put('/surveys/{id}/questionnaire', [SurveyController::class, 'saveQuestionnaire'])->whereNumber('id');
+
+    Route::get('/choice-lists', [ChoiceListController::class, 'index']);
+    Route::post('/choice-lists', [ChoiceListController::class, 'store']);
+    Route::patch('/choice-lists/{id}', [ChoiceListController::class, 'update'])->whereNumber('id');
+});
+
