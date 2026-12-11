@@ -1,42 +1,20 @@
 import 'package:flutter/material.dart';
 
+import '../../core/api_client.dart';
+import '../../core/auth_service.dart';
+import 'admin_api.dart';
 import 'admin_shared.dart';
 
 // ---------------------------------------------------------------------------
 // Admin: clients (web app), module A4.
 //
-// Every client lives here, with a status:
-//   Pending  - just registered, waiting for the admin (Approve / Reject)
-//   Active   - approved, can log in (can be banned)
-//   Rejected - registration declined, with the reason
-//   Banned   - blocked after approval (can be unbanned)
+// Shows the client registrations that are waiting for approval, with
+// Approve / Reject actions. Data comes from GET /admin/pending-clients.
+// The list is only changed after the server confirms an action.
 //
-// SAMPLE DATA until the Laravel API is connected (see the TODOs).
+// TODO: when the backend has an endpoint that lists ALL clients, add the
+// Active / Rejected / Banned filters and ban / unban back to this page.
 // ---------------------------------------------------------------------------
-
-class ClientRecord {
-  ClientRecord({
-    required this.id,
-    required this.name,
-    required this.contact,
-    required this.email,
-    required this.joined,
-    this.surveys = 0,
-    this.responses = 0,
-    this.status = ClientStatus.pending,
-    this.rejectReason,
-  });
-
-  final int id;
-  final String name;
-  final String contact;
-  final String email;
-  final String joined;
-  final int surveys;
-  final int responses;
-  ClientStatus status;
-  String? rejectReason;
-}
 
 class AdminClientsPage extends StatefulWidget {
   const AdminClientsPage({super.key});
@@ -46,103 +24,112 @@ class AdminClientsPage extends StatefulWidget {
 }
 
 class _AdminClientsPageState extends State<AdminClientsPage> {
-  ClientStatus? _filter; // null = All
+  final _api = AdminApi.instance;
+
+  List<ClientRecord> _clients = [];
+  bool _loading = true;
+  bool _busy = false; // an approve / reject request is running
+  String? _error;
   String _query = '';
 
-  // TODO: load from GET /api/admin/clients (all statuses, newest first).
-  final List<ClientRecord> _clients = [
-    ClientRecord(
-      id: 101,
-      name: 'Palompon Fisherfolk Association',
-      contact: 'Maria Santos',
-      email: 'maria@palompon-fisher.org',
-      joined: 'Dec 10, 2026',
-    ),
-    ClientRecord(
-      id: 102,
-      name: "Baybay Women's Cooperative",
-      contact: 'Liza Dela Cruz',
-      email: 'liza@baybaywomen.coop',
-      joined: 'Dec 9, 2026',
-    ),
-    ClientRecord(
-      id: 103,
-      name: 'Eastern Visayas Poll Lab',
-      contact: 'Daniel Reyes',
-      email: 'daniel@evpolllab.ph',
-      joined: 'Dec 7, 2026',
-    ),
-    ClientRecord(
-      id: 98,
-      name: 'Leyte Health Office',
-      contact: 'Dr. Ana Villanueva',
-      email: 'ana@leytehealth.gov.ph',
-      joined: 'Dec 8, 2026',
-      surveys: 6,
-      responses: 2140,
-      status: ClientStatus.active,
-    ),
-    ClientRecord(
-      id: 97,
-      name: 'Ormoc City Planning',
-      contact: 'Ramon Uy',
-      email: 'ramon@ormoc.gov.ph',
-      joined: 'Dec 2, 2026',
-      surveys: 3,
-      responses: 860,
-      status: ClientStatus.active,
-    ),
-    ClientRecord(
-      id: 95,
-      name: 'QuickPolls Marketing',
-      contact: 'Unknown Sender',
-      email: 'info@quickpolls-promo.biz',
-      joined: 'Dec 1, 2026',
-      status: ClientStatus.rejected,
-      rejectReason: 'Could not verify the organization.',
-    ),
-    ClientRecord(
-      id: 90,
-      name: 'Merida Agri Co-op',
-      contact: 'Pedro Alvarez',
-      email: 'pedro@meridaagri.coop',
-      joined: 'Nov 20, 2026',
-      surveys: 2,
-      status: ClientStatus.banned,
-    ),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
 
-  int _count(ClientStatus? s) =>
-      s == null ? _clients.length : _clients.where((c) => c.status == s).length;
+  // ----- data -------------------------------------------------------------
+
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final list = await _api.pendingClients();
+      if (!mounted) return;
+      setState(() {
+        _clients = list;
+        _loading = false;
+        _error = null;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) return _sessionExpired(e.message);
+      setState(() {
+        _loading = false;
+        if (!silent || _clients.isEmpty) _error = e.message;
+      });
+    }
+  }
+
+  Future<void> _sessionExpired(String message) async {
+    await AuthService.instance.clearSession();
+    if (!mounted) return;
+    _toast(message, error: true);
+    Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
+  }
 
   List<ClientRecord> get _shown {
     final q = _query.trim().toLowerCase();
-    return _clients.where((c) {
-      if (_filter != null && c.status != _filter) return false;
-      if (q.isEmpty) return true;
-      return c.name.toLowerCase().contains(q) ||
-          c.email.toLowerCase().contains(q) ||
-          c.contact.toLowerCase().contains(q);
-    }).toList();
+    if (q.isEmpty) return _clients;
+    return _clients
+        .where(
+          (c) =>
+              c.name.toLowerCase().contains(q) ||
+              c.email.toLowerCase().contains(q) ||
+              c.contact.toLowerCase().contains(q),
+        )
+        .toList();
   }
 
   // ----- actions ----------------------------------------------------------
 
-  Future<void> _approve(ClientRecord c) async {
-    final ok = await _confirm(
-      title: 'Approve ${c.name}?',
-      message: 'The client will be able to log in and create surveys.',
-      action: 'Approve',
-      color: adminGreen,
-    );
-    if (!ok) return;
+  /// Runs one API call, then reloads the list from the server.
+  Future<void> _run(Future<void> Function() call, String success) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await call();
+      await _load(silent: true);
+      if (mounted) _toast(success);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) return _sessionExpired(e.message);
+      _toast(e.message, error: true);
+      // The client may already have been handled (e.g. "Client is not
+      // pending"), so show the current list.
+      await _load(silent: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
-    // TODO: POST /api/admin/clients/{id}/approve, then refresh.
-    setState(() {
-      c.status = ClientStatus.active;
-      c.rejectReason = null;
-    });
-    _toast('${c.name} approved');
+  Future<void> _approve(ClientRecord c) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Approve ${c.name}?'),
+        content: const Text(
+          'The client will be able to log in and create surveys.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: adminGreen),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Approve'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _run(() => _api.approve(c.id), '${c.name} approved');
   }
 
   Future<void> _reject(ClientRecord c) async {
@@ -151,73 +138,22 @@ class _AdminClientsPageState extends State<AdminClientsPage> {
       builder: (_) => _RejectDialog(name: c.name),
     );
     if (reason == null || !mounted) return;
-
-    // TODO: POST /api/admin/clients/{id}/reject  { "reason": reason }
-    setState(() {
-      c.status = ClientStatus.rejected;
-      c.rejectReason = reason;
-    });
-    _toast('${c.name} rejected');
+    await _run(() => _api.reject(c.id, reason), '${c.name} rejected');
   }
 
-  Future<void> _toggleBan(ClientRecord c) async {
-    final banning = c.status != ClientStatus.banned;
-    final ok = await _confirm(
-      title: banning ? 'Ban ${c.name}?' : 'Unban ${c.name}?',
-      message: banning
-          ? 'This client and its field officers will not be able to log in. '
-                'Their surveys and data are kept.'
-          : 'This client and its field officers will be able to log in again.',
-      action: banning ? 'Ban client' : 'Unban client',
-      color: banning ? adminRed : adminPrimary,
+  void _toast(String msg, {bool error = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), backgroundColor: error ? adminRed : null),
     );
-    if (!ok) return;
-
-    // TODO: POST /api/admin/clients/{id}/ban or /unban, then refresh.
-    setState(
-      () => c.status = banning ? ClientStatus.banned : ClientStatus.active,
-    );
-    _toast(banning ? '${c.name} banned' : '${c.name} unbanned');
   }
-
-  Future<bool> _confirm({
-    required String title,
-    required String message,
-    required String action,
-    required Color color,
-  }) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: color),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(action),
-          ),
-        ],
-      ),
-    );
-    return ok == true && mounted;
-  }
-
-  void _toast(String msg) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
 
   // ----- layout -----------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
     return AdminShell(
-      pendingCount: _count(ClientStatus.pending),
+      pendingCount: _clients.length,
       builder: (context, compact) {
-        final shown = _shown;
         return SingleChildScrollView(
           padding: EdgeInsets.all(compact ? 16 : 32),
           child: Align(
@@ -227,35 +163,30 @@ class _AdminClientsPageState extends State<AdminClientsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Clients', style: adminDisplay(compact ? 24 : 28)),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Clients',
+                          style: adminDisplay(compact ? 24 : 28),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Refresh',
+                        onPressed: (_loading || _busy) ? null : () => _load(),
+                        icon: const Icon(Icons.refresh_rounded),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 4),
                   Text(
-                    'New registrations, approved clients and their status.',
+                    'Registrations waiting for your approval.',
                     style: adminBody(color: adminMuted),
                   ),
                   const SizedBox(height: 24),
-                  _filters(),
+                  _search(),
                   const SizedBox(height: 16),
-                  AdminPanel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!compact) _headerRow(),
-                        if (shown.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.all(32),
-                            child: Center(
-                              child: Text(
-                                'No clients found.',
-                                style: adminBody(color: adminMuted),
-                              ),
-                            ),
-                          )
-                        else
-                          for (final c in shown) _clientRow(c, compact),
-                      ],
-                    ),
-                  ),
+                  _body(compact),
                 ],
               ),
             ),
@@ -265,54 +196,89 @@ class _AdminClientsPageState extends State<AdminClientsPage> {
     );
   }
 
-  Widget _filters() {
-    Widget chip(String label, ClientStatus? value) => ChoiceChip(
-      label: Text('$label (${_count(value)})'),
-      selected: _filter == value,
-      onSelected: (_) => setState(() => _filter = value),
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            chip('All', null),
-            chip('Pending', ClientStatus.pending),
-            chip('Active', ClientStatus.active),
-            chip('Rejected', ClientStatus.rejected),
-            chip('Banned', ClientStatus.banned),
-          ],
-        ),
-        const SizedBox(height: 12),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: TextField(
-            onChanged: (v) => setState(() => _query = v),
-            decoration: InputDecoration(
-              hintText: 'Search name, contact or email',
-              prefixIcon: const Icon(Icons.search_rounded),
-              filled: true,
-              fillColor: Colors.white,
-              contentPadding: const EdgeInsets.symmetric(vertical: 0),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: adminLine),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: adminLine),
-              ),
-            ),
+  Widget _search() {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 380),
+      child: TextField(
+        onChanged: (v) => setState(() => _query = v),
+        decoration: InputDecoration(
+          hintText: 'Search name, email or phone',
+          prefixIcon: const Icon(Icons.search_rounded),
+          filled: true,
+          fillColor: Colors.white,
+          contentPadding: EdgeInsets.zero,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: adminLine),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: adminLine),
           ),
         ),
-      ],
+      ),
     );
   }
 
-  static const _flex = [4, 3, 2, 2, 2];
+  Widget _body(bool compact) {
+    if (_loading) {
+      return const AdminPanel(
+        child: Padding(
+          padding: EdgeInsets.all(48),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
+
+    if (_error != null) {
+      return AdminPanel(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            children: [
+              Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: adminBody(color: adminRed),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: () => _load(),
+                child: const Text('Try again'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final shown = _shown;
+    return AdminPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_busy) const LinearProgressIndicator(minHeight: 2),
+          if (!compact && shown.isNotEmpty) _headerRow(),
+          if (shown.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Center(
+                child: Text(
+                  _clients.isEmpty
+                      ? 'No registrations waiting for approval.'
+                      : 'No clients match your search.',
+                  style: adminBody(color: adminMuted),
+                ),
+              ),
+            )
+          else
+            for (final c in shown) _clientRow(c, compact),
+        ],
+      ),
+    );
+  }
+
+  static const _flex = [4, 3, 3, 2];
   static const _actionsWidth = 200.0;
 
   Widget _headerRow() {
@@ -321,7 +287,7 @@ class _AdminClientsPageState extends State<AdminClientsPage> {
       weight: FontWeight.w600,
       color: adminMuted,
     );
-    const heads = ['Client', 'Contact', 'Surveys', 'Joined', 'Status'];
+    const heads = ['Client', 'Contact', 'Address', 'Registered'];
     return Container(
       color: adminSurface,
       padding: const EdgeInsets.fromLTRB(20, 10, 12, 10),
@@ -338,47 +304,35 @@ class _AdminClientsPageState extends State<AdminClientsPage> {
     );
   }
 
+  Widget _actions(ClientRecord c) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      OutlinedButton(
+        style: OutlinedButton.styleFrom(foregroundColor: adminRed),
+        onPressed: _busy ? null : () => _reject(c),
+        child: const Text('Reject'),
+      ),
+      const SizedBox(width: 8),
+      FilledButton(
+        style: FilledButton.styleFrom(backgroundColor: adminGreen),
+        onPressed: _busy ? null : () => _approve(c),
+        child: const Text('Approve'),
+      ),
+    ],
+  );
+
   Widget _clientRow(ClientRecord c, bool compact) {
-    final pending = c.status == ClientStatus.pending;
-
-    final reason = c.status == ClientStatus.rejected && c.rejectReason != null
-        ? Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              'Reason: ${c.rejectReason}',
-              style: adminBody(size: 12.5, color: adminMuted),
-            ),
-          )
-        : const SizedBox.shrink();
-
-    final actions = pending
-        ? Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(foregroundColor: adminRed),
-                onPressed: () => _reject(c),
-                child: const Text('Reject'),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: adminGreen),
-                onPressed: () => _approve(c),
-                child: const Text('Approve'),
-              ),
-            ],
-          )
-        : _menu(c);
-
     if (compact) {
       return Container(
         decoration: const BoxDecoration(
           border: Border(top: BorderSide(color: adminLine)),
         ),
-        padding: const EdgeInsets.fromLTRB(20, 14, 8, 14),
+        padding: const EdgeInsets.all(20),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _Logo(c.logoUrl),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -386,19 +340,25 @@ class _AdminClientsPageState extends State<AdminClientsPage> {
                   Text(c.name, style: adminBody(weight: FontWeight.w600)),
                   const SizedBox(height: 2),
                   Text(c.email, style: adminBody(size: 13, color: adminMuted)),
-                  const SizedBox(height: 2),
+                  if (c.contact.isNotEmpty)
+                    Text(
+                      c.contact,
+                      style: adminBody(size: 13, color: adminMuted),
+                    ),
+                  if (c.address.isNotEmpty)
+                    Text(
+                      c.address,
+                      style: adminBody(size: 13, color: adminMuted),
+                    ),
                   Text(
-                    'Joined ${c.joined}  •  ${c.surveys} surveys',
+                    'Registered ${c.joined}',
                     style: adminBody(size: 13, color: adminMuted),
                   ),
-                  reason,
-                  const SizedBox(height: 8),
-                  ClientStatusBadge(c.status),
-                  if (pending) ...[const SizedBox(height: 10), actions],
+                  const SizedBox(height: 12),
+                  _actions(c),
                 ],
               ),
             ),
-            if (!pending) _menu(c),
           ],
         ),
       );
@@ -408,20 +368,22 @@ class _AdminClientsPageState extends State<AdminClientsPage> {
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: adminLine)),
       ),
-      padding: const EdgeInsets.fromLTRB(20, 10, 12, 10),
+      padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
       child: Row(
         children: [
           Expanded(
             flex: _flex[0],
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Text(
-                  c.name,
-                  style: adminBody(weight: FontWeight.w600),
-                  overflow: TextOverflow.ellipsis,
+                _Logo(c.logoUrl),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    c.name,
+                    style: adminBody(weight: FontWeight.w600),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                reason,
               ],
             ),
           ),
@@ -430,73 +392,62 @@ class _AdminClientsPageState extends State<AdminClientsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(c.contact, overflow: TextOverflow.ellipsis),
-                Text(
-                  c.email,
-                  style: adminBody(size: 12.5, color: adminMuted),
-                  overflow: TextOverflow.ellipsis,
-                ),
+                Text(c.email, overflow: TextOverflow.ellipsis),
+                if (c.contact.isNotEmpty)
+                  Text(
+                    c.contact,
+                    style: adminBody(size: 12.5, color: adminMuted),
+                    overflow: TextOverflow.ellipsis,
+                  ),
               ],
             ),
           ),
-          Expanded(flex: _flex[2], child: Text('${c.surveys}')),
-          Expanded(flex: _flex[3], child: Text(c.joined)),
           Expanded(
-            flex: _flex[4],
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: ClientStatusBadge(c.status),
+            flex: _flex[2],
+            child: Text(
+              c.address.isEmpty ? '-' : c.address,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
+          Expanded(flex: _flex[3], child: Text(c.joined)),
           SizedBox(
             width: _actionsWidth,
-            child: Align(alignment: Alignment.centerRight, child: actions),
+            child: Align(alignment: Alignment.centerRight, child: _actions(c)),
           ),
         ],
       ),
     );
   }
+}
 
-  // Menu for clients that are not pending.
-  Widget _menu(ClientRecord c) {
-    final items = <PopupMenuEntry<String>>[];
+/// Client logo with a placeholder when there is none or it fails to load.
+class _Logo extends StatelessWidget {
+  const _Logo(this.url);
+  final String? url;
 
-    if (c.status == ClientStatus.active || c.status == ClientStatus.banned) {
-      items.add(
-        const PopupMenuItem(value: 'surveys', child: Text('View surveys')),
-      );
-      items.add(
-        PopupMenuItem(
-          value: 'ban',
-          child: Text(
-            c.status == ClientStatus.banned ? 'Unban client' : 'Ban client',
-            style: TextStyle(
-              color: c.status == ClientStatus.banned ? adminPrimary : adminRed,
-            ),
-          ),
-        ),
-      );
-    }
-    if (c.status == ClientStatus.rejected) {
-      items.add(
-        const PopupMenuItem(value: 'approve', child: Text('Approve instead')),
-      );
-    }
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: adminSurface,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: const Icon(Icons.apartment_rounded, size: 20, color: adminMuted),
+    );
 
-    return PopupMenuButton<String>(
-      tooltip: 'Actions for ${c.name}',
-      onSelected: (v) {
-        switch (v) {
-          case 'ban':
-            _toggleBan(c);
-          case 'approve':
-            _approve(c);
-          case 'surveys':
-            // TODO: open this client's surveys once real data is loaded.
-            break;
-        }
-      },
-      itemBuilder: (_) => items,
+    if (url == null || url!.isEmpty) return placeholder;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Image.network(
+        url!,
+        width: 36,
+        height: 36,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => placeholder,
+      ),
     );
   }
 }
@@ -530,10 +481,11 @@ class _RejectDialogState extends State<_RejectDialog> {
           child: TextFormField(
             controller: _controller,
             maxLines: 3,
+            maxLength: 500,
             autofocus: true,
             decoration: const InputDecoration(
               labelText: 'Reason',
-              hintText: 'Tell the applicant why',
+              hintText: 'The client will see this when they try to log in',
               border: OutlineInputBorder(),
             ),
             validator: (v) =>
