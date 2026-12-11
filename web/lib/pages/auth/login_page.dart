@@ -1,15 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show SocketException;
 import 'dart:math' as math;
+
+import '../../core/api_client.dart'; // ApiException
+import '../../core/auth_service.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/config/api_config.dart';
 import '../sticker_logo.dart';
+part 'login_page_steps.dart';
 
 // Same palette as the landing page.
 const _primary = Color(0xFF4F46E5);
@@ -117,7 +121,7 @@ class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
   @override
-  State<LoginPage> createState() => _LoginPageState();
+  State<LoginPage> createState() => _LoginPageStepsState();
 }
 
 class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
@@ -129,14 +133,21 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _passwordFocus = FocusNode();
-  final _name = TextEditingController();
   final _confirm = TextEditingController();
   final _confirmFocus = FocusNode();
+  final _code = TextEditingController();
+  final _orgName = TextEditingController();
+  final _address = TextEditingController();
+  final _contact = TextEditingController();
+  bool _sendingCode = false;
+
+  // verify-otp uses up the code, so keep the token in case register fails
+  // and the person fixes something and tries again.
+  String? _verificationToken;
+  String? _verifiedEmail;
 
   // Secure storage for tokens and remembered email
   static const _storage = FlutterSecureStorage();
-  static const _tokenKey = 'auth_token';
-  static const _userKey = 'auth_user';
   static const _rememberKey = 'remembered_email';
 
   late final AnimationController _entrance;
@@ -198,9 +209,12 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
     _email.dispose();
     _password.dispose();
     _passwordFocus.dispose();
-    _name.dispose();
     _confirm.dispose();
     _confirmFocus.dispose();
+    _code.dispose();
+    _orgName.dispose();
+    _address.dispose();
+    _contact.dispose();
     _entrance.dispose();
     _float.dispose();
     _shake.dispose();
@@ -230,7 +244,52 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
     );
   }
 
-  /// The real API Login function
+  /// POSTs JSON and returns the status code and decoded body.
+  Future<(int, Map<String, dynamic>)> _post(
+    String path,
+    Map<String, dynamic> data,
+  ) async {
+    final res = await http
+        .post(
+          Uri.parse(ApiConfig.endpoint(path)),
+          headers: const {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
+          body: jsonEncode(data),
+        )
+        .timeout(const Duration(seconds: 15));
+
+    Map<String, dynamic> body;
+    try {
+      body = jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {
+      body = {'message': 'Unexpected server response (${res.statusCode}).'};
+    }
+    return (res.statusCode, body);
+  }
+
+  /// Laravel field errors if there are any, otherwise the message.
+  String _messageFrom(Map<String, dynamic> body) {
+    final errors = body['errors'];
+    if (errors is Map && errors.isNotEmpty) {
+      return errors.values
+          .expand((e) => e is List ? e.map((x) => '$x') : ['$e'])
+          .join(' ');
+    }
+    return body['message']?.toString() ?? 'Something went wrong.';
+  }
+
+  void _fail(String message) {
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _error = message;
+    });
+    _shake.forward(from: 0);
+  }
+
+  /// Logs in an admin or a client, then opens that role's dashboard.
   Future<void> _login() async {
     if (_loading) return;
     setState(() => _error = null);
@@ -243,93 +302,51 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
     setState(() => _loading = true);
 
     try {
-      final response = await http
-          .post(
-            Uri.parse(ApiConfig.endpoint('login')),
-            headers: const {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body: jsonEncode({
-              'email': _email.text.trim(),
-              'password': _password.text,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-
+      final auth = AuthService.instance;
+      final user = await auth.login(
+        _email.text,
+        _password.text,
+        remember: _remember, // checked = stay logged in on this device
+      );
       if (!mounted) return;
 
-      Map<String, dynamic> body = {};
+      // Remember the email only. The password is never saved.
       try {
-        body = jsonDecode(response.body) as Map<String, dynamic>;
-      } catch (_) {
-        body = {'message': 'Unexpected server response.'};
-      }
-
-      // Success
-      if (response.statusCode == 200 && body['success'] == true) {
-        final data = body['data'] as Map<String, dynamic>;
-        final token = data['token'] as String;
-        final user = data['user'] as Map<String, dynamic>;
-
-        // Save token and user data securely
-        await _storage.write(key: _tokenKey, value: token);
-        await _storage.write(key: _userKey, value: jsonEncode(user));
-
-        // Save email if remember me is checked
         if (_remember) {
           await _storage.write(key: _rememberKey, value: _email.text.trim());
         } else {
           await _storage.delete(key: _rememberKey);
         }
+      } catch (_) {}
 
-        Navigator.pushReplacementNamed(context, '/dashboard');
-        return;
-      }
-
-      // Handle specific Laravel uniform error messages
-      String errorMsg = body['message'] ?? 'Something went wrong.';
-
-      if (response.statusCode == 422 && body['errors'] is Map) {
-        final fields = (body['errors'] as Map).values
-            .expand((e) => e is List ? e.cast<String>() : [e.toString()])
-            .join(' ');
-        if (fields.isNotEmpty) errorMsg = fields;
-      } else if (response.statusCode == 401) {
-        errorMsg = 'Wrong email or password. Check both and try again.';
-      } else if (response.statusCode == 403) {
-        errorMsg = 'Your account is not approved yet. Please contact an admin.';
-      } else if (response.statusCode == 429) {
-        errorMsg = 'Too many login attempts. Please wait before trying again.';
-      }
-
-      setState(() {
-        _loading = false;
-        _error = errorMsg;
-      });
-      _shake.forward(from: 0);
-    } on SocketException {
+      if (!mounted) return;
+      // admin -> /admin, client -> /dashboard
+      Navigator.pushReplacementNamed(context, auth.homeRouteFor(user));
+    } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Cannot reach the server. Check your internet or API URL.';
+        _error = _loginMessage(e);
       });
       _shake.forward(from: 0);
-    } on TimeoutException {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'The server took too long to respond. Try again.';
-      });
-      _shake.forward(from: 0);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = 'Unexpected error: $e';
+        _error = 'Something went wrong. Please try again.';
       });
       _shake.forward(from: 0);
     }
+  }
+
+  /// The text shown in the red box.
+  /// The API already sends the right words for a pending, rejected (with the
+  /// reason) or deactivated account, so they are shown exactly as received.
+  String _loginMessage(ApiException e) {
+    if (e.statusCode == 429) {
+      return 'Too many login attempts. Please wait before trying again.';
+    }
+    return e.message;
   }
 
   /// Switch between the log in form and the create account form.
@@ -346,10 +363,27 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
     });
   }
 
-  /// Register API: POST /api/register
-  /// Sends: name, email, password, password_confirmation.
-  /// If your API needs more fields (for example phone or role), add them
-  /// to the body map below.
+  /// Registration step 1: POST /api/send-otp emails a 6-digit code.
+  Future<void> _sendCode() async {
+    final email = _email.text.trim();
+    if (!email.contains('@')) {
+      setState(() => _error = 'Enter a valid email first.');
+      return;
+    }
+    setState(() {
+      _sendingCode = true;
+      _error = null;
+    });
+    try {
+      await ApiClient.instance.post('send-otp', body: {'email': email});
+      if (mounted) _toast('Verification code sent to your email.');
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = _apiMessage(e));
+    } finally {
+      if (mounted) setState(() => _sendingCode = false);
+    }
+  }
+
   Future<void> _register() async {
     if (_loading) return;
     setState(() => _error = null);
@@ -360,181 +394,86 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
     }
 
     setState(() => _loading = true);
+    final email = _email.text.trim();
 
     try {
-      final response = await http
-          .post(
-            Uri.parse(ApiConfig.endpoint('register')),
-            headers: const {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body: jsonEncode({
-              'name': _name.text.trim(),
-              'email': _email.text.trim(),
-              'password': _password.text,
-              'password_confirmation': _confirm.text,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-
-      if (!mounted) return;
-
-      Map<String, dynamic> body = {};
-      try {
-        body = jsonDecode(response.body) as Map<String, dynamic>;
-      } catch (_) {
-        body = {'message': 'Unexpected server response.'};
+      // Step 2: verify the code (skipped if already verified for this email).
+      if (_verificationToken == null || _verifiedEmail != email) {
+        final (status, body) = await _post('verify-otp', {
+          'email': email,
+          'code': _code.text.trim(),
+        });
+        if (status != 200 || body['success'] != true) {
+          _fail(_messageFrom(body));
+          return;
+        }
+        _verificationToken =
+            (body['data'] as Map)['verification_token'] as String;
+        _verifiedEmail = email;
       }
 
-      // Success: go back to the log in form (the email stays filled in).
-      final ok = response.statusCode == 200 || response.statusCode == 201;
-      if (ok && body['success'] != false) {
+      // Step 3: create the organization and its account.
+      final (status, body) = await _post('register', {
+        'email': email,
+        'verification_token': _verificationToken,
+        'client_name': _orgName.text.trim(),
+        if (_address.text.trim().isNotEmpty)
+          'client_address': _address.text.trim(),
+        if (_contact.text.trim().isNotEmpty)
+          'client_contact': _contact.text.trim(),
+        'password': _password.text,
+        'password_confirmation': _confirm.text,
+      });
+      if (!mounted) return;
+
+      if (status == 201 && body['success'] == true) {
         setState(() {
           _loading = false;
           _registerMode = false;
-          _error = null;
-          _name.clear();
-          _password.clear();
-          _confirm.clear();
+          _verificationToken = null;
+          _verifiedEmail = null;
+          for (final c in [
+            _orgName,
+            _address,
+            _contact,
+            _code,
+            _password,
+            _confirm,
+          ]) {
+            c.clear();
+          }
         });
-        _toast(
-          body['message']?.toString() ??
-              'Account created. Please wait for an admin to approve it, '
-                  'then log in.',
-        );
+        _toast(_messageFrom(body)); // "...awaiting admin approval."
         return;
       }
 
-      String errorMsg = body['message']?.toString() ?? 'Something went wrong.';
-
-      if (response.statusCode == 422 && body['errors'] is Map) {
-        final fields = (body['errors'] as Map).values
-            .expand((e) => e is List ? e.cast<String>() : [e.toString()])
-            .join(' ');
-        if (fields.isNotEmpty) errorMsg = fields;
-      } else if (response.statusCode == 429) {
-        errorMsg = 'Too many attempts. Please wait before trying again.';
+      // The token expired (15 minutes): ask for a new code.
+      if (status == 400) {
+        _verificationToken = null;
+        _verifiedEmail = null;
       }
-
-      setState(() {
-        _loading = false;
-        _error = errorMsg;
-      });
-      _shake.forward(from: 0);
-    } on SocketException {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = 'Cannot reach the server. Check your internet or API URL.';
-      });
-      _shake.forward(from: 0);
+      _fail(_messageFrom(body));
     } on TimeoutException {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = 'The server took too long to respond. Try again.';
-      });
-      _shake.forward(from: 0);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = 'Unexpected error: $e';
-      });
-      _shake.forward(from: 0);
+      _fail('The server took too long to respond. Try again.');
+    } catch (_) {
+      _fail('Cannot reach the server. Check your internet or API URL.');
     }
   }
 
-  /// Forgot Password Flow
+  /// Forgot password: opens the two-step popup.
   Future<void> _forgotPassword() async {
-    final controller = TextEditingController(text: _email.text.trim());
-    final sent = await showDialog<bool>(
+    final email = await showDialog<String>(
       context: context,
-      // This dialog is opened from above the page's Theme, so apply the
-      // fonts here too.
-      builder: (context) => Theme(
+      barrierDismissible: false,
+      builder: (ctx) => Theme(
         data: _withFonts(Theme.of(context)),
-        child: AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: Text(
-            'Forgot password',
-            style: _display(size: 20, letterSpacing: -0.3),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Enter your email and we will send you a 6-digit reset code.',
-                style: _body(size: 14, color: _muted, height: 1.55),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: controller,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'Email',
-                  prefixIcon: Icon(Icons.mail_outline_rounded),
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Send code'),
-            ),
-          ],
-        ),
+        child: _ForgotPasswordDialog(email: _email.text.trim()),
       ),
     );
-
-    if (sent != true || !mounted) return;
-
-    final email = controller.text.trim();
-    if (email.isEmpty || !email.contains('@')) {
-      _toast('Enter a valid email first.', error: true);
-      return;
-    }
-
-    try {
-      final response = await http
-          .post(
-            Uri.parse(ApiConfig.endpoint('forgot-password')),
-            headers: const {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body: jsonEncode({'email': email}),
-          )
-          .timeout(const Duration(seconds: 15));
-
-      if (!mounted) return;
-
-      Map<String, dynamic> body = {};
-      try {
-        body = jsonDecode(response.body) as Map<String, dynamic>;
-      } catch (_) {}
-
-      _toast(
-        body['message'] ??
-            (response.statusCode >= 400
-                ? 'Failed to send code.'
-                : 'Code sent successfully.'),
-        error: response.statusCode >= 400,
-      );
-    } on SocketException {
-      if (mounted) _toast('Cannot reach the server.', error: true);
-    } catch (e) {
-      if (mounted) _toast('Unexpected error.', error: true);
-    }
+    if (email == null || !mounted) return;
+    _email.text = email;
+    _password.clear();
+    _toast('Password reset. You can now log in.');
   }
 
   void _goHome() => Navigator.pushReplacementNamed(context, '/');
@@ -582,7 +521,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 20,
-                    vertical: 16,
+                    vertical: 8,
                   ),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 400),
@@ -597,7 +536,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                           offset: 40,
                           child: Container(
                             padding: EdgeInsets.all(
-                              _registerMode ? 22 : (wide ? 28 : 24),
+                              _registerMode ? 18 : (wide ? 28 : 24),
                             ),
                             decoration: BoxDecoration(
                               color: Colors.white,
@@ -714,14 +653,13 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                 end: 0.55,
                 child: Text(
                   _registerMode
-                      ? 'Sign up to get started. An admin must approve your '
-                            'account before you can log in.'
+                      ? 'An admin will review it before you can log in.'
                       : 'Log in to manage surveys and view responses.',
                   textAlign: TextAlign.center,
                   style: _body(size: 14, color: _muted, height: 1.55),
                 ),
               ),
-              SizedBox(height: _registerMode ? 14 : 20),
+              SizedBox(height: _registerMode ? 10 : 20),
               AnimatedSize(
                 duration: const Duration(milliseconds: 250),
                 curve: Curves.easeOut,
@@ -768,19 +706,48 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
               ),
               if (_registerMode) ...[
                 TextFormField(
-                  controller: _name,
+                  controller: _orgName,
                   enabled: !_loading,
                   textCapitalization: TextCapitalization.words,
                   textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.name],
                   style: _body(size: 14, color: _ink),
                   decoration: const InputDecoration(
-                    labelText: 'Full name',
-                    prefixIcon: Icon(Icons.person_outline_rounded),
+                    labelText: 'Organization name',
+                    prefixIcon: Icon(Icons.apartment_rounded),
                   ),
-                  validator: (v) => (v?.trim().isEmpty ?? true)
-                      ? 'Enter your full name'
-                      : null,
+                  validator: (v) {
+                    final value = v?.trim() ?? '';
+                    if (value.isEmpty) return 'Enter your organization name';
+                    if (value.length > 150) {
+                      return 'Use 150 characters or fewer';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _address,
+                  enabled: !_loading,
+                  textInputAction: TextInputAction.next,
+                  style: _body(size: 14, color: _ink),
+                  decoration: const InputDecoration(
+                    labelText: 'Address (optional)',
+                    prefixIcon: Icon(Icons.location_on_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _contact,
+                  enabled: !_loading,
+                  keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.next,
+                  maxLength: 20,
+                  style: _body(size: 14, color: _ink),
+                  decoration: const InputDecoration(
+                    labelText: 'Contact number (optional)',
+                    prefixIcon: Icon(Icons.phone_outlined),
+                    counterText: '',
+                  ),
                 ),
                 const SizedBox(height: 12),
               ],
@@ -808,7 +775,39 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                   },
                 ),
               ),
-              SizedBox(height: _registerMode ? 12 : 16),
+              if (_registerMode) ...[
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _code,
+                  enabled: !_loading,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  autofillHints: const [AutofillHints.oneTimeCode],
+                  style: _body(size: 14, color: _ink),
+                  decoration: InputDecoration(
+                    labelText: 'Verification code',
+                    counterText: '',
+                    prefixIcon: const Icon(Icons.pin_outlined),
+                    suffixIcon: TextButton(
+                      onPressed: (_loading || _sendingCode) ? null : _sendCode,
+                      child: Text(_sendingCode ? 'Sending...' : 'Send code'),
+                    ),
+                  ),
+                  validator: (v) {
+                    final value = v?.trim() ?? '';
+                    if (_verifiedEmail == _email.text.trim() &&
+                        _verificationToken != null) {
+                      return null; // already verified
+                    }
+                    if (!RegExp(r'^\d{6}$').hasMatch(value)) {
+                      return 'Enter the 6-digit code';
+                    }
+                    return null;
+                  },
+                ),
+              ],
+
+              SizedBox(height: _registerMode ? 8 : 16),
               _Reveal(
                 controller: _entrance,
                 begin: 0.32,
@@ -885,7 +884,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                 ),
               ),
               if (_registerMode) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 TextFormField(
                   controller: _confirm,
                   focusNode: _confirmFocus,
@@ -950,7 +949,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                     ],
                   ),
                 ),
-              SizedBox(height: _registerMode ? 10 : 12),
+              SizedBox(height: _registerMode ? 4 : 12),
               _Reveal(
                 controller: _entrance,
                 begin: 0.5,
@@ -1617,3 +1616,167 @@ const _terms = _LegalDoc(
     ),
   ],
 );
+
+String _apiMessage(ApiException e) {
+  if (e.statusCode == 429) return 'Too many attempts. Please wait.';
+  final fields = e.errors.values.expand((v) => v).join(' ');
+  return fields.isNotEmpty ? fields : e.message;
+}
+
+class _ForgotPasswordDialog extends StatefulWidget {
+  const _ForgotPasswordDialog({required this.email});
+  final String email;
+
+  @override
+  State<_ForgotPasswordDialog> createState() => _ForgotPasswordDialogState();
+}
+
+class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
+  late final _email = TextEditingController(text: widget.email);
+  final _code = TextEditingController();
+  final _password = TextEditingController();
+  final _confirm = TextEditingController();
+  bool _codeSent = false;
+  bool _busy = false;
+  bool _hide = true;
+  String? _error;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _code.dispose();
+    _password.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    final email = _email.text.trim();
+
+    String? problem;
+    if (!email.contains('@')) {
+      problem = 'Enter a valid email.';
+    } else if (_codeSent && _code.text.trim().length != 6) {
+      problem = 'Enter the 6-digit code.';
+    } else if (_codeSent && _password.text.length < 8) {
+      problem = 'Use at least 8 characters.';
+    } else if (_codeSent && _password.text != _confirm.text) {
+      problem = 'Passwords do not match.';
+    }
+
+    setState(() => _error = problem);
+    if (problem != null) return;
+    setState(() => _busy = true);
+
+    try {
+      if (!_codeSent) {
+        await ApiClient.instance.post(
+          'forgot-password',
+          body: {'email': email},
+        );
+        if (mounted) setState(() => _codeSent = true);
+      } else {
+        await ApiClient.instance.post(
+          'reset-password',
+          body: {
+            'email': email,
+            'code': _code.text.trim(),
+            'password': _password.text,
+            'password_confirmation': _confirm.text,
+          },
+        );
+        if (mounted) Navigator.pop(context, email);
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = _apiMessage(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _field(
+    TextEditingController controller,
+    String label, {
+    bool secret = false,
+    bool enabled = true,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: TextField(
+        controller: controller,
+        enabled: enabled && !_busy,
+        obscureText: secret && _hide,
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+          suffixIcon: secret
+              ? IconButton(
+                  tooltip: _hide ? 'Show password' : 'Hide password',
+                  icon: Icon(
+                    _hide
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: () => setState(() => _hide = !_hide),
+                )
+              : null,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        _codeSent ? 'Reset password' : 'Forgot password',
+        style: _display(size: 20),
+      ),
+      content: SizedBox(
+        width: 340,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _codeSent
+                    ? 'If an account exists for this email, a 6-digit code '
+                          'was sent to it.'
+                    : 'Enter your email to get a 6-digit reset code.',
+                style: _body(color: _muted, height: 1.5),
+              ),
+              _field(_email, 'Email', enabled: !_codeSent),
+              if (_codeSent) ...[
+                _field(_code, '6-digit code'),
+                _field(_password, 'New password', secret: true),
+                _field(_confirm, 'Confirm new password', secret: true),
+              ],
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(_error!, style: _body(color: _errorFg)),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: _primary),
+          onPressed: _busy ? null : _submit,
+          child: Text(
+            _busy
+                ? 'Please wait...'
+                : (_codeSent ? 'Reset password' : 'Send code'),
+          ),
+        ),
+      ],
+    );
+  }
+}

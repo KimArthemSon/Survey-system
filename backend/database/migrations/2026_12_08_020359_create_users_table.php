@@ -13,7 +13,7 @@ return new class extends Migration
             $table->string('name', 150);
             $table->string('email', 190)->unique();
             $table->string('password');
-            $table->enum('role', ['admin', 'field_officer'])->default('field_officer');
+            $table->enum('role', ['admin', 'client', 'field_officer'])->default('client');
             $table->enum('status', ['pending', 'approved', 'rejected', 'deactivated'])->default('pending');
             $table->string('rejection_reason', 255)->nullable();
             $table->timestamps(); // Creates created_at and updated_at

@@ -5,19 +5,18 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 // ---------------------------------------------------------------------------
-// Field Officer: login page (mobile app), module F2. Opened from the splash.
+// Field Officer: login with token
 //
-// Text-only animation, played once when the page opens:
-//   1. "Survey System" appears letter by letter (rises and fades in).
-//   2. A short cyan line draws under it, then "Field Officer" fades in.
-//   3. The white panel slides up and its text appears line by line,
-//      then the token field, the "Log in" button and the legal links.
+// Flow: Landing page > Login with token > Dashboard.
+// Invalid, revoked or deactivated tokens show a clear message (see
+// _LoginError). The officer has no email or password.
 //
-// No loop, so nothing keeps repainting after the intro (saves battery).
-// If the device has "reduce motion" turned on, everything shows at once.
-//
-// Flow: Splash > Login with token > Dashboard. Privacy Notice and Terms &
-// Conditions open as sheets from here.
+// To try every state in the preview (demo only, see _verifyToken):
+//   anything shorter than 8 characters ... "Invalid token"
+//   a token containing REVOKED .......... "Token revoked"
+//   a token containing DEACTIVATED ...... "Account deactivated"
+//   a token containing OFFLINE .......... "No connection"
+//   any other token ..................... success, opens /dashboard
 // ---------------------------------------------------------------------------
 
 const _appName = ['Survey', 'System']; // working name, one word per line
@@ -27,8 +26,12 @@ const _navy = Color(0xFF1E1B4B);
 const _indigo = Color(0xFF312E81);
 const _primary = Color(0xFF4F46E5);
 const _cyan = Color(0xFF22D3EE);
+const _green = Color(0xFF10B981);
+const _red = Color(0xFFEF4444);
+const _amber = Color(0xFFF59E0B);
 const _ink = Color(0xFF111827);
 const _muted = Color(0xFF4B5563);
+const _line = Color(0xFFE5E7EF);
 
 TextStyle _display({
   required double size,
@@ -60,6 +63,60 @@ TextStyle _body({
   );
 }
 
+// ---------------------------------------------------------------------------
+// States
+// ---------------------------------------------------------------------------
+
+/// Why a login attempt did not work, with the message shown to the officer.
+class _LoginError {
+  const _LoginError(
+    this.title,
+    this.message,
+    this.icon, {
+    this.warning = false,
+  });
+
+  final String title;
+  final String message;
+  final IconData icon;
+
+  /// A warning (amber) is not the officer's fault, like no connection.
+  final bool warning;
+
+  static const empty = _LoginError(
+    'Token required',
+    'Enter the access token your organization gave you.',
+    Icons.info_outline_rounded,
+  );
+  static const invalid = _LoginError(
+    'Invalid token',
+    'Check the token and try again. Copying and pasting avoids typing mistakes.',
+    Icons.error_outline_rounded,
+  );
+  static const revoked = _LoginError(
+    'Token revoked',
+    'Your organization revoked this token. Ask them to create a new one.',
+    Icons.block_rounded,
+  );
+  static const deactivated = _LoginError(
+    'Account deactivated',
+    'Your field officer account is deactivated. Contact your organization.',
+    Icons.person_off_rounded,
+  );
+  static const network = _LoginError(
+    'No connection',
+    'Connect to the internet to log in, then try again.',
+    Icons.wifi_off_rounded,
+    warning: true,
+  );
+}
+
+enum _ButtonState { idle, loading, success }
+
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
+
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -67,16 +124,24 @@ class LoginPage extends StatefulWidget {
   State<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage>
-    with SingleTickerProviderStateMixin {
+class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   late final AnimationController _intro = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2800),
   );
 
+  // A short sideways shake on the field when a login fails.
+  late final AnimationController _shake = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 420),
+  );
+
   bool _started = false;
+  bool _reduceMotion = false;
+
   final _tokenController = TextEditingController();
-  String? _tokenError;
+  _LoginError? _error;
+  _ButtonState _state = _ButtonState.idle;
 
   Animation<double> _iv(
     double begin,
@@ -91,16 +156,10 @@ class _LoginPageState extends State<LoginPage>
   late final Animation<double> _lineA = _iv(0.38, 0.52, Curves.easeInOut);
   late final Animation<double> _tagA = _iv(0.44, 0.58);
   late final Animation<double> _panelA = _iv(0.40, 0.66);
-  late final Animation<double> _head1A = _iv(0.50, 0.66);
-  late final Animation<double> _head2A = _iv(0.55, 0.71);
-  late final Animation<double> _subA = _iv(0.61, 0.77);
-  late final List<Animation<double>> _featA = [
-    _iv(0.66, 0.82),
-    _iv(0.70, 0.86),
-    _iv(0.74, 0.90),
-  ];
-  late final Animation<double> _buttonA = _iv(0.80, 0.96);
-  late final Animation<double> _legalA = _iv(0.86, 1.00);
+  late final Animation<double> _titleA = _iv(0.50, 0.68);
+  late final Animation<double> _fieldA = _iv(0.58, 0.78);
+  late final Animation<double> _buttonA = _iv(0.70, 0.90);
+  late final Animation<double> _legalA = _iv(0.84, 1.00);
 
   @override
   void didChangeDependencies() {
@@ -108,7 +167,8 @@ class _LoginPageState extends State<LoginPage>
     if (_started) return;
     _started = true;
 
-    if (MediaQuery.of(context).disableAnimations) {
+    _reduceMotion = MediaQuery.of(context).disableAnimations;
+    if (_reduceMotion) {
       _intro.value = 1; // reduce motion: show the final state
     } else {
       _intro.forward();
@@ -118,26 +178,89 @@ class _LoginPageState extends State<LoginPage>
   @override
   void dispose() {
     _intro.dispose();
+    _shake.dispose();
     _tokenController.dispose();
     super.dispose();
   }
 
-  void _login() {
+  // ---- Actions ------------------------------------------------------------
+
+  /// Checks the token.
+  ///
+  /// TODO: replace the demo rules with a call to the Laravel API. Return null
+  /// when the token is valid, or the matching _LoginError when it is invalid,
+  /// revoked, the officer is deactivated, or there is no connection. On
+  /// success, save the session before returning.
+  Future<_LoginError?> _verifyToken(String token) async {
+    // DEMO ONLY: remove when the API is connected.
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    final t = token.toUpperCase();
+    if (t.contains('OFFLINE')) return _LoginError.network;
+    if (t.contains('REVOKED')) return _LoginError.revoked;
+    if (t.contains('DEACTIVATED')) return _LoginError.deactivated;
+    if (token.length < 8) return _LoginError.invalid;
+    return null;
+  }
+
+  Future<void> _login() async {
+    if (_state != _ButtonState.idle) return;
+
     final token = _tokenController.text.trim();
     if (token.isEmpty) {
-      setState(() => _tokenError = 'Enter the token from your organization.');
+      _fail(_LoginError.empty);
       return;
     }
-    setState(() => _tokenError = null);
+
     FocusScope.of(context).unfocus();
-    // TODO: send the token to the Laravel API. On success, save the session
-    // and open the dashboard. If the token is invalid, revoked or the officer
-    // is deactivated, set _tokenError to the message the API returns.
+    setState(() {
+      _error = null;
+      _state = _ButtonState.loading;
+    });
+
+    final error = await _verifyToken(token);
+    if (!mounted) return;
+
+    if (error != null) {
+      setState(() => _state = _ButtonState.idle);
+      _fail(error);
+      return;
+    }
+
+    setState(() => _state = _ButtonState.success);
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    if (!mounted) return;
     Navigator.of(context).pushReplacementNamed('/dashboard');
   }
 
+  void _fail(_LoginError error) {
+    setState(() => _error = error);
+    HapticFeedback.mediumImpact();
+    if (!_reduceMotion) _shake.forward(from: 0);
+  }
+
+  Future<void> _paste() async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = (data?.text ?? '').replaceAll(RegExp(r'\s'), '');
+      if (text.isEmpty) return;
+      _tokenController.text = text;
+      _tokenController.selection = TextSelection.collapsed(
+        offset: text.length,
+      );
+      if (_error != null) setState(() => _error = null);
+    } catch (_) {
+      // Clipboard not available. The officer can still type the token.
+    }
+  }
+
+  // ---- Layout -------------------------------------------------------------
+
   @override
   Widget build(BuildContext context) {
+    // When the keyboard is open, the big name collapses so the form stays
+    // visible.
+    final keyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -158,19 +281,34 @@ class _LoginPageState extends State<LoginPage>
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 480),
                 child: LayoutBuilder(
-                  builder: (context, c) => SingleChildScrollView(
-                    child: SizedBox(
-                      // Very short screens scroll instead of overflowing.
-                      height: math.max(c.maxHeight, 620),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
+                  builder: (context, c) {
+                    final content = Column(
+                      mainAxisSize: keyboardOpen
+                          ? MainAxisSize.min
+                          : MainAxisSize.max,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (keyboardOpen)
+                          _compactHero()
+                        else
                           Expanded(child: _hero()),
-                          _panel(context),
-                        ],
-                      ),
-                    ),
-                  ),
+                        _panel(context),
+                      ],
+                    );
+
+                    return SingleChildScrollView(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      child: keyboardOpen
+                          ? content
+                          : SizedBox(
+                              // Very short screens scroll instead of
+                              // overflowing.
+                              height: math.max(c.maxHeight, 600),
+                              child: content,
+                            ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -256,10 +394,39 @@ class _LoginPageState extends State<LoginPage>
     );
   }
 
-  // ---- Bottom panel -------------------------------------------------------
+  /// Small header used while the keyboard is open.
+  Widget _compactHero() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 16, 28, 20),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            _appName.join(' '),
+            style: _display(size: 26, color: Colors.white, letterSpacing: -0.8),
+          ),
+          const SizedBox(width: 10),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: Text(
+              'Field Officer',
+              style: _body(
+                size: 13,
+                weight: FontWeight.w500,
+                color: Colors.white.withValues(alpha: 0.75),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---- Bottom panel: just the login -----------------------------------------
 
   Widget _panel(BuildContext context) {
     final bottomInset = MediaQuery.of(context).padding.bottom;
+    final busy = _state != _ButtonState.idle;
 
     return AnimatedBuilder(
       animation: _panelA,
@@ -285,124 +452,77 @@ class _LoginPageState extends State<LoginPage>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _Reveal(
-              animation: _head1A,
-              dy: 18,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Collect field data,',
-                  style: _display(size: 26, color: _ink, letterSpacing: -0.8),
-                ),
-              ),
-            ),
-            _Reveal(
-              animation: _head2A,
-              dy: 18,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'even without a signal.',
-                  style: _display(
-                    size: 26,
-                    color: _primary,
-                    letterSpacing: -0.8,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            _Reveal(
-              animation: _subA,
-              dy: 14,
-              child: Text(
-                'Log in with the token from your organization, complete '
-                'interviews door to door, and sync when you are back online.',
-                style: _body(size: 14, color: _muted, height: 1.5),
-              ),
-            ),
-            const SizedBox(height: 22),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: _Reveal(
-                    animation: _featA[0],
-                    dy: 14,
-                    child: const _Feature(
-                      icon: Icons.vpn_key_rounded,
-                      label: 'Token login',
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: _Reveal(
-                    animation: _featA[1],
-                    dy: 14,
-                    child: const _Feature(
-                      icon: Icons.cloud_off_rounded,
-                      label: 'Works offline',
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: _Reveal(
-                    animation: _featA[2],
-                    dy: 14,
-                    child: const _Feature(
-                      icon: Icons.sync_rounded,
-                      label: 'Syncs later',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            _Reveal(
-              animation: _buttonA,
+              animation: _titleA,
               dy: 18,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TextField(
-                    controller: _tokenController,
-                    textInputAction: TextInputAction.done,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    onSubmitted: (_) => _login(),
-                    onChanged: (_) {
-                      if (_tokenError != null) {
-                        setState(() => _tokenError = null);
-                      }
-                    },
-                    style: _body(
-                      size: 16,
-                      weight: FontWeight.w600,
-                      color: _ink,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: 'Access token',
-                      hintText: 'Paste or type your token',
-                      errorText: _tokenError,
-                      prefixIcon: const Icon(Icons.vpn_key_rounded),
-                      filled: true,
-                      fillColor: const Color(0xFFF5F6FA),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: const BorderSide(color: _primary, width: 2),
-                      ),
-                    ),
+                  Text(
+                    'Log in',
+                    style: _display(size: 28, color: _ink, letterSpacing: -0.8),
                   ),
-                  const SizedBox(height: 14),
-                  _PrimaryButton(label: 'Log in', onTap: _login),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Enter the access token your organization gave you.',
+                    style: _body(size: 14, color: _muted, height: 1.45),
+                  ),
                 ],
               ),
             ),
+            const SizedBox(height: 22),
+
+            // Label + help link, then the token field.
+            _Reveal(
+              animation: _fieldA,
+              dy: 16,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ExcludeSemantics(
+                          child: Text(
+                            'Access token',
+                            style: _body(
+                              size: 13.5,
+                              weight: FontWeight.w600,
+                              color: _ink,
+                            ),
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => _showTokenHelp(context),
+                        style: TextButton.styleFrom(
+                          foregroundColor: _primary,
+                          minimumSize: const Size(48, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          textStyle: _body(size: 13, weight: FontWeight.w600),
+                        ),
+                        child: const Text('Where do I get a token?'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  _tokenField(enabled: !busy),
+                  _banner(),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+
+            _Reveal(
+              animation: _buttonA,
+              dy: 18,
+              child: _PrimaryButton(
+                label: 'Log in',
+                state: _state,
+                onTap: _login,
+              ),
+            ),
             const SizedBox(height: 6),
+
             _Reveal(
               animation: _legalA,
               dy: 8,
@@ -429,11 +549,173 @@ class _LoginPageState extends State<LoginPage>
       ),
     );
   }
+
+  Widget _tokenField({required bool enabled}) {
+    final hasError = _error != null && !_error!.warning;
+
+    OutlineInputBorder border(Color color, [double width = 1.2]) {
+      return OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: color, width: width),
+      );
+    }
+
+    return AnimatedBuilder(
+      animation: _shake,
+      builder: (context, child) {
+        final dx = math.sin(_shake.value * math.pi * 5) * 9 * (1 - _shake.value);
+        return Transform.translate(offset: Offset(dx, 0), child: child);
+      },
+      child: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _tokenController,
+        builder: (context, value, _) {
+          return Semantics(
+            label: 'Access token',
+            textField: true,
+            child: TextField(
+              controller: _tokenController,
+              enabled: enabled,
+              textInputAction: TextInputAction.done,
+              autocorrect: false,
+              enableSuggestions: false,
+              // Pasted tokens often carry spaces or a line break.
+              inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
+              onSubmitted: (_) => _login(),
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              style: GoogleFonts.robotoMono(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: _ink,
+                letterSpacing: 0.5,
+              ),
+              decoration: InputDecoration(
+                hintText: 'Paste or type your token',
+                hintStyle: _body(
+                  size: 15,
+                  color: _muted.withValues(alpha: 0.6),
+                ),
+                prefixIcon: Icon(
+                  Icons.vpn_key_rounded,
+                  color: hasError ? _red : _muted,
+                ),
+                suffixIcon: value.text.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: TextButton.icon(
+                          onPressed: enabled ? _paste : null,
+                          icon: const Icon(Icons.content_paste_rounded, size: 18),
+                          label: const Text('Paste'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: _primary,
+                            textStyle: _body(
+                              size: 13,
+                              weight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      )
+                    : IconButton(
+                        tooltip: 'Clear',
+                        onPressed: enabled
+                            ? () {
+                                _tokenController.clear();
+                                if (_error != null) {
+                                  setState(() => _error = null);
+                                }
+                              }
+                            : null,
+                        icon: const Icon(Icons.close_rounded, size: 20),
+                        color: _muted,
+                      ),
+                filled: true,
+                fillColor: const Color(0xFFF5F6FA),
+                contentPadding: const EdgeInsets.symmetric(vertical: 18),
+                border: border(_line),
+                enabledBorder: border(hasError ? _red : _line),
+                disabledBorder: border(_line),
+                focusedBorder: border(hasError ? _red : _primary, 2),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// The message under the field. Screen readers announce it when it appears.
+  Widget _banner() {
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+      alignment: Alignment.topCenter,
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        child: _error == null
+            ? const SizedBox(width: double.infinity, key: ValueKey('none'))
+            : Padding(
+                key: ValueKey(_error),
+                padding: const EdgeInsets.only(top: 12),
+                child: Semantics(
+                  liveRegion: true,
+                  child: _ErrorBanner(error: _error!),
+                ),
+              ),
+      ),
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Small building blocks
 // ---------------------------------------------------------------------------
+
+class _ErrorBanner extends StatelessWidget {
+  const _ErrorBanner({required this.error});
+
+  final _LoginError error;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = error.warning ? _amber : _red;
+    final dark = error.warning
+        ? const Color(0xFF92400E)
+        : const Color(0xFFB91C1C);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: tint.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tint.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(error.icon, size: 20, color: dark),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  error.title,
+                  style: _body(size: 13.5, weight: FontWeight.w700, color: dark),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  error.message,
+                  style: _body(size: 12.5, color: dark, height: 1.4),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// Shows [text] one letter at a time. Each letter rises and fades in.
 /// [firstIndex] and [totalLetters] spread the stagger across several words.
@@ -517,46 +799,17 @@ class _Reveal extends StatelessWidget {
   }
 }
 
-class _Feature extends StatelessWidget {
-  const _Feature({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Container(
-          width: 46,
-          height: 46,
-          decoration: BoxDecoration(
-            color: _primary.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Icon(icon, color: _primary, size: 22),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          label,
-          textAlign: TextAlign.center,
-          style: _body(
-            size: 12.5,
-            weight: FontWeight.w600,
-            color: _ink,
-            height: 1.3,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Full-width pill button that presses in slightly when tapped.
+/// Full-width pill button with three states: ready, verifying and verified.
+/// It presses in slightly when tapped and ignores taps while verifying.
 class _PrimaryButton extends StatefulWidget {
-  const _PrimaryButton({required this.label, required this.onTap});
+  const _PrimaryButton({
+    required this.label,
+    required this.state,
+    required this.onTap,
+  });
 
   final String label;
+  final _ButtonState state;
   final VoidCallback onTap;
 
   @override
@@ -568,21 +821,55 @@ class _PrimaryButtonState extends State<_PrimaryButton> {
 
   @override
   Widget build(BuildContext context) {
+    final idle = widget.state == _ButtonState.idle;
+    final success = widget.state == _ButtonState.success;
+
+    final label = switch (widget.state) {
+      _ButtonState.idle => widget.label,
+      _ButtonState.loading => 'Verifying token…',
+      _ButtonState.success => 'Verified',
+    };
+
+    final colors = success
+        ? const [_green, Color(0xFF059669)]
+        : const [_primary, _indigo];
+
+    final Widget icon = switch (widget.state) {
+      _ButtonState.idle => const SizedBox.shrink(key: ValueKey('none')),
+      _ButtonState.loading => const SizedBox(
+        key: ValueKey('spinner'),
+        width: 20,
+        height: 20,
+        child: CircularProgressIndicator(
+          strokeWidth: 2.4,
+          color: Colors.white,
+        ),
+      ),
+      _ButtonState.success => const Icon(
+        Icons.check_rounded,
+        key: ValueKey('check'),
+        color: Colors.white,
+        size: 22,
+      ),
+    };
+
     return Semantics(
       button: true,
-      label: widget.label,
+      enabled: idle,
+      label: label,
       excludeSemantics: true,
       child: AnimatedScale(
         scale: _pressed ? 0.98 : 1,
         duration: const Duration(milliseconds: 120),
-        child: Container(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
           height: 58,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
-            gradient: const LinearGradient(colors: [_primary, _indigo]),
+            gradient: LinearGradient(colors: colors),
             boxShadow: [
               BoxShadow(
-                color: _primary.withValues(alpha: 0.32),
+                color: colors.first.withValues(alpha: 0.32),
                 blurRadius: 18,
                 offset: const Offset(0, 8),
               ),
@@ -592,32 +879,32 @@ class _PrimaryButtonState extends State<_PrimaryButton> {
             type: MaterialType.transparency,
             child: InkWell(
               borderRadius: BorderRadius.circular(18),
-              onTap: widget.onTap,
+              onTap: idle ? widget.onTap : null,
               onHighlightChanged: (v) => setState(() => _pressed = v),
               child: Stack(
                 alignment: Alignment.center,
                 children: [
                   Text(
-                    widget.label,
+                    label,
                     style: _body(
                       size: 16,
                       weight: FontWeight.w600,
                       color: Colors.white,
                     ),
                   ),
-                  Positioned(
-                    right: 9,
-                    child: Container(
+                  if (!idle)
+                    Positioned(
+                      right: 9,
+                      child: Container(
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.18),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(
-                        Icons.arrow_forward_rounded,
-                        color: Colors.white,
-                        size: 20,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 200),
+                        child: Center(key: ValueKey(widget.state), child: icon),
                       ),
                     ),
                   ),
@@ -652,6 +939,129 @@ class _LinkButton extends StatelessWidget {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Sheets
+// ---------------------------------------------------------------------------
+
+/// Officers cannot register, so this explains where the token comes from.
+void _showTokenHelp(BuildContext context) {
+  const steps = [
+    'Your organization adds you as a field officer in the Survey System web '
+        'app.',
+    'They create an access token for you and give it to you.',
+    'Paste the token here to log in. If it stops working, ask them for a new '
+        'one.',
+  ];
+
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.of(context).size.height * 0.85,
+    ),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: _line,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'Where do I get a token?',
+              style: _display(size: 20, color: _ink, letterSpacing: -0.4),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Field officers do not sign up. You log in with a token.',
+              style: _body(size: 14, color: _muted, height: 1.45),
+            ),
+            const SizedBox(height: 18),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    for (var i = 0; i < steps.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 28,
+                              height: 28,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: _primary.withValues(alpha: 0.10),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Text(
+                                '${i + 1}',
+                                style: _body(
+                                  size: 13,
+                                  weight: FontWeight.w700,
+                                  color: _primary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  steps[i],
+                                  style: _body(
+                                    size: 14,
+                                    color: _ink,
+                                    height: 1.45,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                style: FilledButton.styleFrom(
+                  backgroundColor: _primary,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  textStyle: _body(size: 15, weight: FontWeight.w600),
+                ),
+                child: const Text('Got it'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 /// Privacy Notice and Terms & Conditions. The text scrolls.
 /// TODO: replace the placeholder text when the organization supplies it.
 void _showLegalSheet(BuildContext context, String title) {
@@ -677,7 +1087,7 @@ void _showLegalSheet(BuildContext context, String title) {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE5E7EF),
+                  color: _line,
                   borderRadius: BorderRadius.circular(4),
                 ),
               ),
