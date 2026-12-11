@@ -31,4 +31,14 @@ class Client extends Model
     {
         return $this->hasMany(User::class);
     }
+
+    public function surveys()
+{
+    return $this->hasMany(Survey::class);
+}
+
+public function choiceLists()
+{
+    return $this->hasMany(ChoiceList::class);
+}
 }

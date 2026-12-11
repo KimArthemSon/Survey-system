@@ -103,4 +103,9 @@ class FieldOfficer extends Authenticatable
             default                             => null,
         };
     }
+
+    public function surveys()
+{
+    return $this->belongsToMany(Survey::class, 'survey_assignments')->withTimestamps();
+}
 }
