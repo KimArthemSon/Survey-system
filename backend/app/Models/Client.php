@@ -22,6 +22,11 @@ class Client extends Model
         'status' => 'string',
     ];
 
+    public function fieldOfficers()
+{
+    return $this->hasMany(FieldOfficer::class);
+}
+
     public function users()
     {
         return $this->hasMany(User::class);
