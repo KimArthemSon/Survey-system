@@ -246,3 +246,16 @@ CREATE TABLE login_attempts (
   attempted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_attempts (identifier, attempted_at)
 ) ENGINE=InnoDB;
+
+-- Who banned, published, closed or revoked what
+CREATE TABLE audit_logs (
+  id           BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id      BIGINT UNSIGNED NULL,          -- admin or client who did it
+  action       VARCHAR(100) NOT NULL,         -- e.g. client.banned, survey.published
+  subject_type VARCHAR(100) NULL,
+  subject_id   BIGINT UNSIGNED NULL,
+  details      JSON NULL,                     -- e.g. {"reason":"Lost phone"}
+  created_at   TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_subject (subject_type, subject_id),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
